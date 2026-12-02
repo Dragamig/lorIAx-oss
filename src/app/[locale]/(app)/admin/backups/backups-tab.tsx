@@ -23,6 +23,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useTranslations } from "next-intl";
+import { AdminSectionLayout } from "@/components/admin/admin-section-layout";
 import { AdminSaveBar } from "@/components/admin/floating-save-button";
 
 interface BackupJob {
@@ -112,6 +114,8 @@ const DEFAULT_SCHEDULE: Schedule = {
 type SubTab = "etat" | "destinations" | "planification" | "historique";
 
 export function AdminBackupsTab() {
+  const t = useTranslations("admin.subnav");
+  const tm = useTranslations("admin.subnav.backups");
   const [activeTab, setActiveTab] = useState<SubTab>("etat");
   const [status, setStatus] = useState<BackupStatus | null>(null);
   const [loading, setLoading] = useState(true);
@@ -340,7 +344,28 @@ export function AdminBackupsTab() {
     }
   };
 
+  const historyLabel = historyTotal > 0 ? `${tm("items.history")} (${historyTotal})` : tm("items.history");
+
   return (
+    <AdminSectionLayout
+      nested
+      title={tm("title")}
+      icon={DatabaseBackup}
+      ariaLabel={tm("ariaLabel")}
+      backLabel={t("back")}
+      activeId={activeTab}
+      onSelect={(id) => setActiveTab(id as SubTab)}
+      groups={[
+        {
+          items: [
+            { id: "etat", label: tm("items.status"), icon: DatabaseBackup },
+            { id: "destinations", label: tm("items.destinations"), icon: Cloud },
+            { id: "planification", label: tm("items.schedule"), icon: CalendarClock },
+            { id: "historique", label: historyLabel, icon: History },
+          ],
+        },
+      ]}
+    >
     <div className="space-y-8">
       {(activeTab === "destinations" || activeTab === "planification") && (
         <AdminSaveBar
@@ -374,32 +399,6 @@ export function AdminBackupsTab() {
           La destination S3 n&apos;est pas configurée. Veuillez renseigner les paramètres dans l&apos;onglet « Destinations » avant de lancer une sauvegarde.
         </div>
       )}
-
-      {/* Sub-tabs nav */}
-      <div className="flex items-center gap-1 border-b border-border">
-        {([
-          { key: "etat", label: "État", icon: DatabaseBackup },
-          { key: "destinations", label: "Destinations", icon: Cloud },
-          { key: "planification", label: "Planification", icon: CalendarClock },
-          { key: "historique", label: "Historique", icon: History },
-        ] as const).map(({ key, label, icon: Icon }) => (
-          <button
-            key={key}
-            onClick={() => setActiveTab(key)}
-            className={`flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
-              activeTab === key
-                ? "border-primary text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <Icon className="h-4 w-4" />
-            {label}
-            {key === "historique" && historyTotal > 0 && (
-              <span className="text-xs text-muted-foreground">({historyTotal})</span>
-            )}
-          </button>
-        ))}
-      </div>
 
       {/* ======= Tab: État ======= */}
       {activeTab === "etat" && (
@@ -843,5 +842,6 @@ export function AdminBackupsTab() {
         </div>
       )}
     </div>
+    </AdminSectionLayout>
   );
 }

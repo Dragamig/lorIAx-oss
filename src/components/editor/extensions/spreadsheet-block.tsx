@@ -9,6 +9,7 @@ import dynamic from "next/dynamic";
 import { SpreadsheetModal } from "./spreadsheet-modal";
 import { extractChartData } from "./spreadsheet-utils";
 import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 
 const ChartRenderer = dynamic(() => import("./chart-renderer"), { ssr: false });
 
@@ -74,13 +75,19 @@ export function SpreadsheetBlockView({
       setInitializing(true);
       const newSheetId = crypto.randomUUID();
       try {
-        await fetch(`/api/spreadsheet/${newSheetId}`, {
+        const res = await fetch(`/api/spreadsheet/${newSheetId}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ data: [], spaceId }),
+          body: JSON.stringify({ data: [], spaceId: spaceId || undefined }),
         });
+        if (!res.ok) {
+          toast.error("Le tableur n'a pas pu être créé");
+          setInitializing(false);
+          return;
+        }
         updateAttributes({ sheetId: newSheetId });
       } catch {
+        toast.error("Le tableur n'a pas pu être créé");
         setInitializing(false);
         return;
       }

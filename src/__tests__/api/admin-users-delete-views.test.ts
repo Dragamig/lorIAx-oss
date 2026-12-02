@@ -22,7 +22,7 @@ vi.mock("@/lib/auth", () => ({ clearAuthUserStateCache: vi.fn() }));
 vi.mock("@/lib/auth/get-user", () => ({ getSessionUser: async () => ({ id: "admin", globalRole: "super_admin" }) }));
 vi.mock("@/lib/auth/rbac", () => ({ hasGlobalRole: () => true }));
 vi.mock("@/lib/org/get-request-org", () => ({ getRequestOrgId: async () => "org" }));
-vi.mock("@/lib/org/org-members", () => ({ getOrgMemberIds: async () => ["victim"] }));
+vi.mock("@/lib/org/org-members", () => ({ getOrgMemberIds: async () => ["00000069-0000-4000-8000-000000000069"] }));
 vi.mock("@/lib/databases/view-cleanup", () => ({
   deletePersonalViewsOf: vi.fn(async () => { calls.push("personal-views"); }),
 }));
@@ -37,9 +37,9 @@ describe("DELETE /api/admin/users : vues personnelles", () => {
   beforeEach(() => { calls.length = 0; });
 
   it("supprime les vues personnelles dans la transaction, avant la réattribution et la suppression du compte", async () => {
-    const res = await DELETE(new NextRequest("http://x/api/admin/users", { method: "DELETE", body: JSON.stringify({ id: "victim" }) }));
+    const res = await DELETE(new NextRequest("http://x/api/admin/users", { method: "DELETE", body: JSON.stringify({ id: "00000069-0000-4000-8000-000000000069" }) }));
     expect(res.status).toBe(200);
-    expect(deletePersonalViewsOf).toHaveBeenCalledWith(txMock, "victim");
+    expect(deletePersonalViewsOf).toHaveBeenCalledWith(txMock, "00000069-0000-4000-8000-000000000069");
     const iPersonal = calls.indexOf("personal-views");
     expect(iPersonal).toBeGreaterThanOrEqual(0);
     expect(iPersonal).toBeLessThan(calls.indexOf("reassign"));

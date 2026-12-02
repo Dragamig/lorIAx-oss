@@ -10,6 +10,9 @@ import {
 } from "@/lib/auth/rbac";
 import { encrypt } from "@/lib/crypto";
 import { externalUrlSchema } from "@/lib/security/url-schema";
+import { parseJson } from "@/lib/api/parse-json";
+import { auditSecurity } from "@/lib/audit/security-events";
+import { z } from "zod";
 import type { UserRole } from "@/types";
 import {
   defaultScopeFilter,
@@ -52,6 +55,46 @@ function rejectInvalidBaseUrl(apiBaseUrl: unknown): NextResponse | null {
   );
 }
 
+const uuid = z.string().uuid();
+const hexColor = z.string().max(7).nullable();
+
+/** Champs modifiables d'un fournisseur (liste blanche, ASVS V2.2.1). */
+const providerFields = {
+  name: z.string().min(1).max(100),
+  displayName: z.string().min(1).max(255),
+  connectorType: z.enum(["anthropic", "openai_compatible", "mistral"]),
+  apiBaseUrl: z.string().max(512).nullable(),
+  apiKeyEnc: z.string().max(1024).nullable(),
+  defaultModel: z.string().max(255).nullable(),
+  pricing: z.record(z.string(), z.unknown()).nullable(),
+  icon: z.string().max(50).nullable(),
+  color: hexColor,
+  config: z.record(z.string(), z.unknown()),
+  /** Nature du fournisseur : « local » ouvre l'accès aux documents confidentiels (V14.2.3). */
+  locality: z.enum(["local", "cloud"]),
+  // Ignoré côté serveur : le tenant vient de la requête, jamais du corps.
+  organizationId: z.string().nullable(),
+};
+
+const createProviderSchema = z
+  .object({ ...providerFields, scope: z.literal("instance") })
+  .partial()
+  .required({ name: true, displayName: true })
+  .strict();
+
+const patchProviderSchema = z
+  .object({
+    ...providerFields,
+    id: uuid,
+    isEnabled: z.boolean(),
+    isDefault: z.boolean(),
+  })
+  .partial()
+  .required({ id: true })
+  .strict();
+
+const deleteProviderSchema = z.object({ id: uuid }).strict();
+
 export async function GET() {
   const user = await getSessionUser();
   if (!user || !hasGlobalRole(user.globalRole, "admin")) {
@@ -74,6 +117,7 @@ export async function GET() {
       pricing: aiProviders.pricing,
       icon: aiProviders.icon,
       color: aiProviders.color,
+      locality: aiProviders.locality,
       config: aiProviders.config,
       organizationId: aiProviders.organizationId,
       createdAt: aiProviders.createdAt,
@@ -94,7 +138,9 @@ export async function POST(request: NextRequest) {
   const org = await requireRequestOrg(user);
   if (!org.ok) return org.response;
 
-  const body = await request.json();
+  const parsedBody = await parseJson(request, createProviderSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const body = parsedBody.data;
   const {
     name,
     displayName,
@@ -106,6 +152,7 @@ export async function POST(request: NextRequest) {
     icon,
     color,
     config,
+    locality,
     scope,
   } = body;
 
@@ -155,10 +202,20 @@ export async function POST(request: NextRequest) {
       icon: icon || null,
       color: color || null,
       config: config || {},
+      locality: locality ?? "cloud",
       // Le tenant du fournisseur vient de la requête, jamais du corps.
       organizationId,
     })
     .returning();
+
+  if (locality === "local") {
+    auditSecurity("ai_provider_locality_changed", {
+      userId: user.id,
+      result: "success",
+      request,
+      details: { providerId: provider?.id, from: null, to: "local" },
+    });
+  }
 
   return NextResponse.json(provider, { status: 201 });
 }
@@ -169,8 +226,9 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
   }
 
-  const body = await request.json();
-  const { id, organizationId: _ignoredOrgId, ...updates } = body;
+  const parsedBody = await parseJson(request, patchProviderSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { id, organizationId: _ignoredOrgId, ...updates } = parsedBody.data;
 
   if (!id) {
     return NextResponse.json({ error: "ID requis" }, { status: 400 });
@@ -183,6 +241,24 @@ export async function PATCH(request: NextRequest) {
 
   const scope = await resolveProviderScope(user, id, true);
   if (!scope.ok) return scope.response;
+
+  // Changement de nature : il ouvre (ou ferme) l'accès aux documents
+  // confidentiels, donc il est journalisé avec l'ancienne et la nouvelle valeur.
+  if (updates.locality !== undefined) {
+    const [current] = await db
+      .select({ locality: aiProviders.locality })
+      .from(aiProviders)
+      .where(eq(aiProviders.id, id))
+      .limit(1);
+    if (current && current.locality !== updates.locality) {
+      auditSecurity("ai_provider_locality_changed", {
+        userId: user.id,
+        result: "success",
+        request,
+        details: { providerId: id, from: current.locality, to: updates.locality },
+      });
+    }
+  }
 
   // Chiffrer la clé API si fournie
   if (updates.apiKeyEnc) {
@@ -208,10 +284,9 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
   }
 
-  const { id } = await request.json();
-  if (!id) {
-    return NextResponse.json({ error: "ID requis" }, { status: 400 });
-  }
+  const parsedBody = await parseJson(request, deleteProviderSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { id } = parsedBody.data;
 
   const scope = await resolveProviderScope(user, id, true);
   if (!scope.ok) return scope.response;

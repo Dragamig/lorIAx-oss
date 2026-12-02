@@ -2,8 +2,9 @@
 
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
-import { MoreVertical, Trash2, Shield, UserPlus, Eye, EyeOff, BadgeCheck, MailWarning, Send } from "lucide-react";
+import { MoreVertical, Trash2, Shield, ShieldCheck, ShieldAlert, ShieldOff, KeyRound, UserPlus, BadgeCheck, MailWarning, Send } from "lucide-react";
 import { Hint } from "@/components/ui/hint";
+import { HelpTip } from "@/components/ui/help-tip";
 import { VizHashAvatar } from "@/components/ui/vizhash-avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,7 +26,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -34,6 +34,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useSession } from "next-auth/react";
+
+interface MfaStatus {
+  enabled: boolean;
+  factorCount: number;
+}
 
 interface AdminUser {
   id: string;
@@ -90,6 +95,9 @@ export function AdminUsersTab() {
 
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(true);
+  const [mfaStatuses, setMfaStatuses] = useState<Record<string, MfaStatus>>({});
+  const [mfaResetTarget, setMfaResetTarget] = useState<AdminUser | null>(null);
+  const [mfaResetting, setMfaResetting] = useState(false);
 
   // Dialog state
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -97,11 +105,9 @@ export function AdminUsersTab() {
   const [form, setForm] = useState({
     name: "",
     email: "",
-    password: "",
     globalRole: "editor",
-    sendWelcomeEmail: false,
   });
-  const [showPassword, setShowPassword] = useState(false);
+  const [activationLink, setActivationLink] = useState<string | null>(null);
 
   useEffect(() => {
     fetchUsers();
@@ -113,25 +119,52 @@ export function AdminUsersTab() {
       const res = await fetch("/api/admin/users");
       const data = await res.json();
       setUsers(data);
+      void fetchMfaStatuses();
     } catch {
       toast.error("Erreur lors du chargement des utilisateurs");
     }
     setLoading(false);
   }
 
+  async function fetchMfaStatuses() {
+    try {
+      const res = await fetch("/api/admin/users/mfa-status");
+      if (!res.ok) return;
+      const data = await res.json();
+      setMfaStatuses(data.statuses ?? {});
+    } catch {
+      // Colonne MFA indisponible : la liste reste utilisable.
+    }
+  }
+
+  async function resetMfa(u: AdminUser) {
+    setMfaResetting(true);
+    try {
+      const res = await fetch(`/api/admin/users/${u.id}/mfa/reset`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error ?? "Erreur lors de la réinitialisation de la MFA");
+        return;
+      }
+      toast.success(`MFA de ${u.name} réinitialisée`, { description: "Ses sessions ont été fermées." });
+      setMfaResetTarget(null);
+      fetchMfaStatuses();
+    } catch {
+      toast.error("Erreur réseau lors de la réinitialisation de la MFA");
+    } finally {
+      setMfaResetting(false);
+    }
+  }
+
   function openDialog() {
-    setForm({ name: "", email: "", password: "", globalRole: "editor", sendWelcomeEmail: false });
-    setShowPassword(false);
+    setForm({ name: "", email: "", globalRole: "editor" });
+    setActivationLink(null);
     setDialogOpen(true);
   }
 
   async function handleCreate() {
-    if (!form.name.trim() || !form.email.trim() || !form.password) {
-      toast.error("Tous les champs sont requis");
-      return;
-    }
-    if (form.password.length < 8) {
-      toast.error("Le mot de passe doit faire au moins 8 caractères");
+    if (!form.name.trim() || !form.email.trim()) {
+      toast.error("Nom et email requis");
       return;
     }
     setCreating(true);
@@ -146,15 +179,15 @@ export function AdminUsersTab() {
         toast.error(data.error ?? "Erreur lors de la création");
         return;
       }
-      if (data.emailSent) {
-        toast.success("Utilisateur créé — email de bienvenue envoyé");
-      } else if (form.sendWelcomeEmail) {
-        toast.success("Utilisateur créé", { description: "L'email de bienvenue n'a pas pu être envoyé" });
-      } else {
-        toast.success("Utilisateur créé avec succès");
-      }
-      setDialogOpen(false);
       fetchUsers();
+      if (data.emailSent) {
+        toast.success("Utilisateur créé, un lien d'activation a été envoyé");
+        setDialogOpen(false);
+      } else {
+        // SMTP absent : le lien n'est affiché qu'une fois, dans ce panneau.
+        setActivationLink(data.activationUrl ?? null);
+        toast.success("Utilisateur créé", { description: "Le courriel n'a pas pu être envoyé, copiez le lien d'activation" });
+      }
     } catch {
       toast.error("Erreur lors de la création");
     } finally {
@@ -295,29 +328,30 @@ export function AdminUsersTab() {
         </Button>
       </div>
 
-      <div className="bg-card border border-border rounded-lg overflow-hidden">
-        <table className="w-full">
+      <div className="bg-card border border-border rounded-lg overflow-x-auto">
+        <table className="w-full min-w-[960px]">
           <thead>
             <tr className="border-b border-border bg-muted/50">
-              <th className="text-left px-4 py-3 text-sm font-medium text-muted-foreground">Utilisateur</th>
-              <th className="text-left px-4 py-3 text-sm font-medium text-muted-foreground">Email</th>
-              <th className="text-left px-4 py-3 text-sm font-medium text-muted-foreground">Rôle</th>
-              <th className="text-left px-4 py-3 text-sm font-medium text-muted-foreground">Statut</th>
-              <th className="text-left px-4 py-3 text-sm font-medium text-muted-foreground">Inscrit le</th>
+              <th className="text-left px-3 py-3 text-sm font-medium text-muted-foreground">Utilisateur</th>
+              <th className="text-left px-3 py-3 text-sm font-medium text-muted-foreground">Email</th>
+              <th className="text-left px-3 py-3 text-sm font-medium text-muted-foreground">Rôle</th>
+              <th className="text-left px-3 py-3 text-sm font-medium text-muted-foreground">Statut</th>
+              <th className="text-left px-3 py-3 text-sm font-medium text-muted-foreground">MFA</th>
+              <th className="text-left px-3 py-3 text-sm font-medium text-muted-foreground">Inscrit le</th>
               <th className="w-10"></th>
             </tr>
           </thead>
           <tbody>
             {users.map((u) => (
               <tr key={u.id} className="border-b border-border last:border-0 hover:bg-muted/30">
-                <td className="px-4 py-3">
+                <td className="px-3 py-3">
                   <div className="flex items-center gap-3">
                     <VizHashAvatar email={u.email} size={32} />
                     <span className="font-medium">{u.name}</span>
                   </div>
                 </td>
-                <td className="px-4 py-3 text-sm text-muted-foreground">{u.email}</td>
-                <td className="px-4 py-3">
+                <td className="px-3 py-3 text-sm text-muted-foreground max-w-[200px] truncate" title={u.email}>{u.email}</td>
+                <td className="px-3 py-3">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${roleBadgeColors[u.globalRole] || roleBadgeColors.viewer}`}>
                       <Shield className="h-3 w-3" />
@@ -333,24 +367,79 @@ export function AdminUsersTab() {
                     ))}
                   </div>
                 </td>
-                <td className="px-4 py-3">
+                <td className="px-3 py-3">
                   {u.emailVerifiedAt ? (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400">
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400">
                       <BadgeCheck className="h-3 w-3" />
                       Vérifié
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400">
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400">
                       <MailWarning className="h-3 w-3" />
                       Email non vérifié
                     </span>
                   )}
                 </td>
-                <td className="px-4 py-3 text-sm text-muted-foreground">
+                <td className="px-3 py-3">
+                  {(() => {
+                    const st = mfaStatuses[u.id];
+                    if (!st) return <span className="text-xs text-muted-foreground">…</span>;
+                    if (st.enabled) {
+                      return (
+                        <span className="inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400">
+                          <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                          Activée
+                        </span>
+                      );
+                    }
+                    const mandatory = u.globalRole === "admin" || u.globalRole === "super_admin";
+                    return mandatory ? (
+                      <span
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 rounded-full text-xs font-medium bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400"
+                        title="MFA obligatoire pour ce rôle, non configurée"
+                        aria-label="MFA obligatoire pour ce rôle, non configurée"
+                      >
+                        <ShieldAlert className="h-3 w-3" aria-hidden="true" />
+                        Requise
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-800 dark:bg-gray-900/30 dark:text-gray-400">
+                        <ShieldOff className="h-3 w-3" aria-hidden="true" />
+                        Non activée
+                      </span>
+                    );
+                  })()}
+                </td>
+                <td className="px-3 py-3 text-sm text-muted-foreground whitespace-nowrap">
                   {new Date(u.createdAt).toLocaleDateString("fr-FR")}
                 </td>
-                <td className="px-4 py-3">
+                <td className="px-3 py-3">
                   <div className="flex items-center justify-end gap-1">
+                  {(() => {
+                    const st = mfaStatuses[u.id];
+                    const none = !st?.enabled;
+                    const protectedTarget = u.globalRole === "super_admin" && currentRole !== "super_admin";
+                    const blocked = none || protectedTarget;
+                    const tip = protectedTarget
+                      ? "Seul un super admin peut réinitialiser la MFA d'un super admin"
+                      : none
+                        ? "Aucune méthode MFA à réinitialiser"
+                        : `Supprimer toutes les méthodes MFA de ${u.name}`;
+                    return (
+                      <Hint label={tip} disabled={blocked}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="min-h-6 min-w-6"
+                          aria-label={`Réinitialiser la MFA de ${u.name}`}
+                          disabled={blocked}
+                          onClick={() => setMfaResetTarget(u)}
+                        >
+                          <KeyRound className="h-4 w-4" />
+                        </Button>
+                      </Hint>
+                    );
+                  })()}
                   {!u.emailVerifiedAt && (
                     <>
                       <Hint label={`Renvoyer le lien de vérification à ${u.email}`}>
@@ -425,6 +514,37 @@ export function AdminUsersTab() {
         </table>
       </div>
 
+      {/* Panneau de confirmation : réinitialisation de la MFA */}
+      <Dialog open={mfaResetTarget !== null} onOpenChange={(o) => !o && !mfaResetting && setMfaResetTarget(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Réinitialiser la MFA de {mfaResetTarget?.name} ?</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Toutes ses méthodes et ses codes de secours seront supprimés et ses sessions fermées.{" "}
+            {mfaResetTarget && (mfaResetTarget.globalRole === "admin" || mfaResetTarget.globalRole === "super_admin")
+              ? "Cet utilisateur devra se réenrôler à sa prochaine connexion."
+              : "Il pourra se réenrôler depuis son profil."}
+          </p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setMfaResetTarget(null)} disabled={mfaResetting}>
+              Annuler
+            </Button>
+            <Hint label="Confirmer la réinitialisation de la MFA">
+              <Button
+                variant="destructive"
+                aria-label="Confirmer la réinitialisation de la MFA"
+                onClick={() => mfaResetTarget && resetMfa(mfaResetTarget)}
+                disabled={mfaResetting}
+              >
+                <KeyRound className="h-4 w-4 mr-1.5" />
+                {mfaResetting ? "Réinitialisation…" : "Réinitialiser"}
+              </Button>
+            </Hint>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Dialog création utilisateur */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-md">
@@ -445,7 +565,10 @@ export function AdminUsersTab() {
             </div>
 
             <div className="grid gap-1.5">
-              <Label htmlFor="create-email">Email</Label>
+              <div className="flex items-center gap-1">
+                <Label htmlFor="create-email">Email</Label>
+                <HelpTip label="Un lien d&apos;activation valable 24 h est envoyé par courriel. L&apos;utilisateur choisit lui-même son mot de passe." />
+              </div>
               <Input
                 id="create-email"
                 type="email"
@@ -454,29 +577,6 @@ export function AdminUsersTab() {
                 placeholder="prenom.nom@organisation.fr"
                 autoComplete="off"
               />
-            </div>
-
-            <div className="grid gap-1.5">
-              <Label htmlFor="create-password">Mot de passe</Label>
-              <div className="relative">
-                <Input
-                  id="create-password"
-                  type={showPassword ? "text" : "password"}
-                  value={form.password}
-                  onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-                  placeholder="Min. 8 caractères"
-                  autoComplete="new-password"
-                  className="pr-10"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  tabIndex={-1}
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
             </div>
 
             <div className="grid gap-1.5">
@@ -498,16 +598,12 @@ export function AdminUsersTab() {
               </Select>
             </div>
 
-            <div className="flex items-center gap-3 pt-1">
-              <Switch
-                id="create-send-email"
-                checked={form.sendWelcomeEmail}
-                onCheckedChange={(v) => setForm((f) => ({ ...f, sendWelcomeEmail: v }))}
-              />
-              <Label htmlFor="create-send-email" className="cursor-pointer font-normal">
-                Envoyer un email de bienvenue avec les identifiants
-              </Label>
-            </div>
+            {activationLink && (
+              <div className="grid gap-1.5">
+                <Label htmlFor="create-activation-link">Lien d&apos;activation (affiché une seule fois)</Label>
+                <Input id="create-activation-link" readOnly value={activationLink} onFocus={(e) => e.currentTarget.select()} />
+              </div>
+            )}
           </div>
 
           <DialogFooter>

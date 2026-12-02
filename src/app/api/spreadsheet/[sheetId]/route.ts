@@ -1,3 +1,5 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { db } from "@/lib/db";
@@ -54,6 +56,17 @@ export async function GET(_req: NextRequest, { params }: Params) {
   }
 }
 
+// Exception documentée au « corps strict » : `data` est le classeur du tableur
+// (Fortune Sheet en tableau, ou WorkbookData en objet), dont la structure interne
+// est libre et pilotée par la bibliothèque. Seule l'enveloppe est stricte, avec un
+// plafond de taille (20 Mo) ; la conversion et le cloisonnement restent côté route.
+const sheetBodySchema = z
+  .object({
+    data: z.union([z.array(z.unknown()), z.record(z.string(), z.unknown())]),
+    spaceId: z.string().uuid().nullish(),
+  })
+  .strict();
+
 export async function PUT(req: NextRequest, { params }: Params) {
   const user = await getSessionUser();
   if (!user) {
@@ -61,16 +74,13 @@ export async function PUT(req: NextRequest, { params }: Params) {
   }
 
   const { sheetId } = await params;
-  const body = await req.json();
-  const { data, spaceId } = body;
-
-  if (!data || (typeof data !== "object" && !Array.isArray(data))) {
-    return NextResponse.json({ error: "data invalide" }, { status: 400 });
-  }
+  const parsedBody = await parseJson(req, sheetBodySchema, { maxBytes: 20_000_000 });
+  if (!parsedBody.ok) return parsedBody.response;
+  const { data, spaceId } = parsedBody.data;
 
   try {
     // Si c'est encore du Fortune Sheet (tableau), convertir avant stockage
-    const toStore = Array.isArray(data) ? fortuneSheetsToWorkbookData(data) : data;
+    const toStore = Array.isArray(data) ? fortuneSheetsToWorkbookData(data as Parameters<typeof fortuneSheetsToWorkbookData>[0]) : data;
     const serialized = JSON.stringify(toStore);
 
     const [existing] = await db

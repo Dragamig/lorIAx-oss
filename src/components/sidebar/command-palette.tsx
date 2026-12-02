@@ -1,5 +1,6 @@
 "use client";
 
+import { CinderOwl } from "@/components/cinder/cinder-owl";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useRouter } from "@/i18n/routing";
 import { useTranslations } from "next-intl";
@@ -10,7 +11,6 @@ import {
   Search,
   Plus,
   Network,
-  Sparkles,
   Settings,
   Home,
   Image as ImageIcon,
@@ -291,7 +291,7 @@ export function CommandPalette() {
                 onSelect={() => navigate("/ai")}
                 className="flex items-center gap-3 px-3 py-2 rounded-md cursor-pointer text-sm aria-selected:bg-accent"
               >
-                <Sparkles className="h-4 w-4 text-muted-foreground" />
+                <CinderOwl size="s" variant="head" />
                 {t("aiAssistant")}
               </Command.Item>
               <Command.Item

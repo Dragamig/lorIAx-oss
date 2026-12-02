@@ -28,6 +28,9 @@ vi.mock("@/lib/db", () => {
 const bcryptCompare = vi.hoisted(() => vi.fn(async () => true));
 vi.mock("bcryptjs", () => ({ default: { compare: bcryptCompare } }));
 
+const hasVerifiedFactor = vi.hoisted(() => vi.fn(async () => false));
+vi.mock("@/lib/auth/mfa/service", () => ({ hasVerifiedFactor }));
+
 const resolveApiKey = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/auth/api-key", () => ({
   resolveApiKey,
@@ -48,7 +51,7 @@ vi.mock("@/lib/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
-import { authenticateCalDAV } from "@/lib/calendar/caldav-server";
+import { authenticateCalDAV, CalDavApiKeyRequiredError } from "@/lib/calendar/caldav-server";
 
 let seq = 0;
 const freshEmail = () => `az23-${Date.now()}-${seq++}@example.test`;
@@ -311,5 +314,47 @@ describe("CalDAV n'exige pas la fonctionnalité de plan api_access", () => {
       id: "user-1",
     });
     expect(checkFeature).not.toHaveBeenCalled();
+  });
+});
+
+describe("B2 : un compte protégé par un second facteur n'ouvre pas CalDAV par mot de passe", () => {
+  beforeEach(() => {
+    hasVerifiedFactor.mockReset();
+    hasVerifiedFactor.mockResolvedValue(false);
+  });
+
+  it("refuse le mot de passe d'un compte ayant un facteur vérifié, avec un message clair", async () => {
+    const email = freshEmail();
+    hasVerifiedFactor.mockResolvedValue(true);
+    dbState.queue.push(dbUser(email));
+    await expect(authenticateCalDAV(basicRequest(email, "bon", freshIp()))).rejects.toBeInstanceOf(
+      CalDavApiKeyRequiredError,
+    );
+  });
+
+  it("refuse le mot de passe d'un admin non encore enrôlé (enrôlement obligatoire)", async () => {
+    const email = freshEmail();
+    dbState.queue.push(dbUser(email, { globalRole: "admin" }));
+    await expect(authenticateCalDAV(basicRequest(email, "bon", freshIp()))).rejects.toBeInstanceOf(
+      CalDavApiKeyRequiredError,
+    );
+  });
+
+  it("accepte une clé d'API calendrier saisie comme mot de passe Basic", async () => {
+    const email = freshEmail();
+    resolveApiKey.mockResolvedValue({ userId: "user-1", scopes: ["calendars:write"] } as never);
+    dbState.queue.push(dbUser(email, { globalRole: "admin" }));
+    await expect(
+      authenticateCalDAV(basicRequest(email, "lrx_abcdef", freshIp())),
+    ).resolves.toMatchObject({ id: "user-1", email });
+    expect(bcryptCompare).not.toHaveBeenCalled();
+  });
+
+  it("refuse une clé d'API appartenant à une autre adresse que celle saisie", async () => {
+    resolveApiKey.mockResolvedValue({ userId: "user-1", scopes: ["calendars:read"] } as never);
+    dbState.queue.push(dbUser(freshEmail()));
+    await expect(
+      authenticateCalDAV(basicRequest(freshEmail(), "lrx_abcdef", freshIp())),
+    ).resolves.toBeNull();
   });
 });

@@ -8,6 +8,7 @@ import {
   handlePutEvent,
   handleDeleteEvent,
   handleOptions,
+  CalDavApiKeyRequiredError,
 } from "@/lib/calendar/caldav-server";
 
 function isCaldavEnabled(): boolean {
@@ -52,7 +53,21 @@ async function handleRequest(
     }
 
     // Authenticate
-    const user = await authenticateCalDAV(request);
+    let user: Awaited<ReturnType<typeof authenticateCalDAV>>;
+    try {
+      user = await authenticateCalDAV(request);
+    } catch (err) {
+      if (err instanceof CalDavApiKeyRequiredError) {
+        return new NextResponse(err.message, {
+          status: 401,
+          headers: {
+            "WWW-Authenticate": 'Basic realm="LorIAx CalDAV"',
+            "X-LorIAx-Error": "api_key_required",
+          },
+        });
+      }
+      throw err;
+    }
     if (!user) {
       return new NextResponse("Unauthorized", {
         status: 401,

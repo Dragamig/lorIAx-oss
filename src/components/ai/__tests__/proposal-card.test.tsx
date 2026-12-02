@@ -307,3 +307,16 @@ describe("ProposalCard : actions", () => {
     expect(window.confirm).not.toHaveBeenCalled();
   });
 });
+
+describe("ProposalCard : etroitesse (panneau de 420 px)", () => {
+  it("les statistiques passent a la ligne sans troncature et le pied reste sur une ligne par bouton", async () => {
+    await ready();
+    const stats = screen.getByText("groupes de doublons").closest("dl") as HTMLElement;
+    expect(stats.className).toContain("auto-fit");
+    expect(stats.className).not.toContain("sm:grid-cols-3");
+    expect(screen.getByText("groupes de doublons").className).not.toContain("truncate");
+    const detail = screen.getByRole("button", { name: "Voir le détail de la proposition" });
+    expect(detail.className).toContain("whitespace-nowrap");
+    expect((detail.closest("footer") as HTMLElement).className).toContain("flex-wrap");
+  });
+});

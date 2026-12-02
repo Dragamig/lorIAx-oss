@@ -1,21 +1,22 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { favorites } from "@/lib/db/schema";
 import { eq, and, inArray, sql } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 
+const reorderSchema = z
+  .object({ orderedIds: z.array(z.string().uuid()).max(1000) })
+  .strict();
+
 export async function PATCH(request: NextRequest) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
 
-  let body: { orderedIds?: string[] };
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Corps de requête invalide" }, { status: 400 });
-  }
-
-  const { orderedIds } = body;
+  const parsedBody = await parseJson(request, reorderSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { orderedIds } = parsedBody.data;
 
   if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
     return NextResponse.json(

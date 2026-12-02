@@ -1,12 +1,11 @@
 import { NextRequest } from "next/server";
+import { safeErrorResponse } from "@/lib/api/safe-error";
 import { handleCinderRequest } from "@/lib/ai/cinder/engine";
 
 export async function POST(request: NextRequest) {
   try {
-    return await handleCinderRequest(request, { scope: "full" });
+    return await handleCinderRequest(request);
   } catch (err) {
-    const msg = err instanceof Error ? `${err.name}: ${err.message}\n${err.stack}` : String(err);
-    console.error("[AI chat] Unhandled error:", msg);
-    return new Response(msg, { status: 500 });
+    return safeErrorResponse(err, { context: "ai-chat" });
   }
 }

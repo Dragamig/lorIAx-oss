@@ -167,6 +167,8 @@ export interface SessionUser {
   capabilities: UserCapability[];
   avatarUrl?: string | null;
   mustResetPassword?: boolean;
+  /** Admin ou super_admin sans facteur MFA vérifié : enrôlement obligatoire (V6.3.3). */
+  mfaEnrollRequired?: boolean;
 }
 
 export interface GraphNode {

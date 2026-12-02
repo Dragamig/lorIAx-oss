@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { chatMessages, chatChannelMembers } from "@/lib/db/schema-chat";
+import { chatMessages } from "@/lib/db/schema-chat";
 import { users } from "@/lib/db/schema";
 import { eq, and, lt, isNull, desc } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
+import { canAccessChannel } from "@/lib/chat/channel-access";
 
 export async function GET(
   req: NextRequest,
@@ -14,13 +15,9 @@ export async function GET(
 
   const { id } = await params;
 
-  const [membership] = await db
-    .select()
-    .from(chatChannelMembers)
-    .where(and(eq(chatChannelMembers.channelId, id), eq(chatChannelMembers.userId, user.id)))
-    .limit(1);
-
-  if (!membership) return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
+  if (!(await canAccessChannel(user.id, id))) {
+    return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
+  }
 
   const before = req.nextUrl.searchParams.get("before");
   const limit = Math.min(Number(req.nextUrl.searchParams.get("limit") ?? "50"), 100);

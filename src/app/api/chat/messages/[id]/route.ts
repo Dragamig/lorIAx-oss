@@ -1,3 +1,5 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { chatMessages, chatChannelMembers, chatChannels } from "@/lib/db/schema-chat";
@@ -7,6 +9,8 @@ import { hasGlobalRole } from "@/lib/auth/rbac";
 import { getRequestOrgId } from "@/lib/org/get-request-org";
 
 const EDIT_WINDOW_MS = 15 * 60 * 1000;
+
+const editMessageSchema = z.object({ content: z.string().max(20000) }).strict();
 
 export async function PATCH(
   req: NextRequest,
@@ -32,13 +36,9 @@ export async function PATCH(
     return NextResponse.json({ error: "Délai d'édition dépassé (15 min)" }, { status: 403 });
   }
 
-  let body: { content?: string };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Corps de requête invalide" }, { status: 400 });
-  }
-  const { content } = body;
+  const parsed = await parseJson(req, editMessageSchema);
+  if (!parsed.ok) return parsed.response;
+  const { content } = parsed.data;
   if (!content?.trim()) return NextResponse.json({ error: "Contenu vide" }, { status: 400 });
 
   const [updated] = await db

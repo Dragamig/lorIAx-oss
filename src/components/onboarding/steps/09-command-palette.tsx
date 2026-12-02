@@ -18,7 +18,7 @@ export const step09: StepDef = {
       </p>
       <p className="mt-2">
         En dessous, les actions rapides : accueil, recherche avancée, graphe de connaissances,
-        assistant IA, nouveau document, paramètres.
+        Cinder, nouveau document, paramètres.
       </p>
     </>
   ),

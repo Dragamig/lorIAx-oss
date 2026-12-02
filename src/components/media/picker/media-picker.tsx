@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { LIBRARY_ACTIONS, type ActionId } from "@/lib/media/actions"
 import { cn } from "@/lib/utils"
+import { useDelayedTooltip } from "@/lib/ui/use-delayed-tooltip"
 import { ActionButton } from "../action-button"
 import { PickerLibrary } from "./picker-library"
 import { PickerBank } from "./picker-bank"
@@ -50,14 +51,14 @@ function PickerTab({
   onSelect: () => void
 }) {
   const tipId = useId()
-  const [open, setOpen] = useState(false)
+  const { open, handlers } = useDelayedTooltip()
   const Icon = LIBRARY_ACTIONS[TAB_ACTIONS[id]].icon
   return (
     <span
       role="presentation"
       className="relative inline-flex"
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
+      onMouseEnter={handlers.onMouseEnter}
+      onMouseLeave={handlers.onMouseLeave}
       onFocus={(e) => {
         // Au clavier seulement : le focus initial donné par la modale n'affiche pas d'info-bulle.
         let visible = true
@@ -66,13 +67,13 @@ function PickerTab({
         } catch {
           /* sélecteur non pris en charge : on affiche */
         }
-        if (visible) setOpen(true)
+        if (visible) handlers.onFocus()
       }}
-      onBlur={() => setOpen(false)}
+      onBlur={handlers.onBlur}
       onKeyDown={(e) => {
         if (e.key === "Escape" && open) {
           e.stopPropagation()
-          setOpen(false)
+          handlers.onBlur()
         }
       }}
     >

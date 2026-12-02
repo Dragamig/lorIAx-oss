@@ -2,6 +2,7 @@
 
 import { Link } from "@/i18n/routing";
 import { useTranslations } from "next-intl";
+import { CinderOwl } from "@/components/cinder/cinder-owl";
 import useSWR from "swr";
 import { canAccessAdminArea } from "@/lib/auth/rbac";
 import { useCrmStatus } from "@/lib/crm/use-crm-status";
@@ -11,7 +12,6 @@ import {
   Home,
   Search,
   Network,
-  Sparkles,
   CalendarDays,
   CheckSquare,
   Video,
@@ -100,7 +100,7 @@ export function QuickNav({ pathname, user }: QuickNavProps) {
             : "hover:bg-sidebar-accent"
         }`}
       >
-        <Sparkles className="h-4 w-4" />
+        <CinderOwl size="s" variant="head" />
         {t("aiAssistant")}
       </Link>
       <Link

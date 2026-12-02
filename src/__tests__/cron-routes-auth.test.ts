@@ -16,6 +16,11 @@ vi.mock("@/lib/media/multipart", () => ({ abortStaleMultipartUploads: async () =
 vi.mock("@/lib/media/stale-thumbnails", () => ({ trashStaleDesignThumbnails: async () => ({ trashed: 0 }) }));
 const purgeHistory = vi.fn(async () => ({ purged: 0 }));
 vi.mock("@/lib/databases/row-history-purge", () => ({ purgeDeletedRowHistory: () => purgeHistory() }));
+const purgeConversations = vi.fn(async () => ({ conversations: 0, organizations: 0, failedOrganizations: 0 }));
+vi.mock("@/lib/ai/cinder/history/purge", () => ({
+  purgeExpiredConversations: () => purgeConversations(),
+  safeErr: () => ({ errName: "Error", code: undefined }),
+}));
 const processReminders = vi.fn(async () => 3);
 vi.mock("@/lib/calendar/notifications", () => ({
   processReminders: () => processReminders(),
@@ -25,6 +30,7 @@ import { POST as kbIndex } from "@/app/api/cron/kb-index/route";
 import { POST as mediaUsages } from "@/app/api/cron/media-usages/route";
 import { POST as mediaPurge } from "@/app/api/cron/media-purge/route";
 import { POST as rowHistoryPurge } from "@/app/api/cron/row-history-purge/route";
+import { POST as conversationsPurge } from "@/app/api/cron/ai-conversations-purge/route";
 import { POST as reminders } from "@/app/api/calendar-reminders/route";
 
 const routes = [
@@ -32,6 +38,7 @@ const routes = [
   ["media-usages", mediaUsages, runSweep],
   ["media-purge", mediaPurge, purgeExpired],
   ["row-history-purge", rowHistoryPurge, purgeHistory],
+  ["ai-conversations-purge", conversationsPurge, purgeConversations],
   ["calendar-reminders", reminders, processReminders],
 ] as const;
 
@@ -83,5 +90,39 @@ describe("route row-history-purge : échec réel", () => {
     expect(await res.json()).toEqual({ error: "Purge échouée" });
     if (saved === undefined) delete process.env.CRON_SECRET;
     else process.env.CRON_SECRET = saved;
+  });
+});
+
+describe("route ai-conversations-purge : résultats", () => {
+  const saved = process.env.CRON_SECRET;
+  beforeEach(() => {
+    process.env.CRON_SECRET = "s3cret";
+  });
+  afterEach(() => {
+    if (saved === undefined) delete process.env.CRON_SECRET;
+    else process.env.CRON_SECRET = saved;
+  });
+
+  it("500 sans détail quand la purge lève", async () => {
+    purgeConversations.mockRejectedValueOnce(new Error("boom secret"));
+    const res = await conversationsPurge(req("Bearer s3cret"));
+    expect(res.status).toBe(500);
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({ error: "Purge échouée" });
+    expect(text).not.toContain("boom");
+  });
+
+  it("500 quand toutes les organisations échouent", async () => {
+    purgeConversations.mockResolvedValueOnce({ conversations: 0, organizations: 0, failedOrganizations: 2 });
+    const res = await conversationsPurge(req("Bearer s3cret"));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "Purge échouée" });
+  });
+
+  it("200 quand au moins une organisation a abouti", async () => {
+    purgeConversations.mockResolvedValueOnce({ conversations: 4, organizations: 1, failedOrganizations: 1 });
+    const res = await conversationsPurge(req("Bearer s3cret"));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ conversations: 4, organizations: 1, failedOrganizations: 1 });
   });
 });

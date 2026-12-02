@@ -59,7 +59,7 @@ describe("resolveActiveTabHref", () => {
   });
 
   it("marque « Modules et services » sur une sous-route de configuration", () => {
-    expect(resolveActiveTabHref("/admin/ai/settings", TAB_HREFS)).toBe(
+    expect(resolveActiveTabHref("/admin/ai/cinder", TAB_HREFS)).toBe(
       "/admin/modules"
     );
     expect(resolveActiveTabHref("/admin/emails/templates", TAB_HREFS)).toBe(
@@ -85,7 +85,7 @@ describe("resolveActiveTabHref", () => {
       "/admin/system",
       "/admin/meeting-rooms",
       "/admin/modules",
-      "/admin/ai/settings",
+      "/admin/ai/cinder",
       "/admin/emails/logs",
       "/admin/automations",
       ...getModuleManifests()

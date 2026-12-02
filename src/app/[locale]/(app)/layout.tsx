@@ -18,6 +18,7 @@ import { getHooks } from "@/lib/modules/hooks";
 import { getProgress } from "@/lib/onboarding/progress";
 import { shouldRedirectToSetup } from "@/lib/setup/redirect-rule";
 import type { SessionUser } from "@/types";
+import { CinderProvider } from "@/components/cinder/cinder-provider";
 import { TourProvider } from "@/components/onboarding/tour-context";
 
 async function checkSetupCompleted(user: SessionUser | null) {
@@ -107,10 +108,12 @@ export default async function AppLayout({
       <Providers licenseData={licenseData}>
         <FavoritesProvider>
           <TourProvider autoStart={autoStartTour}>
-            <ResponsiveLayout>{children}</ResponsiveLayout>
-            <CommandPalette />
-            <ChatPanel />
-            <TeamPanel />
+            <CinderProvider>
+              <ResponsiveLayout>{children}</ResponsiveLayout>
+              <CommandPalette />
+              <ChatPanel />
+              <TeamPanel />
+            </CinderProvider>
           </TourProvider>
         </FavoritesProvider>
       </Providers>

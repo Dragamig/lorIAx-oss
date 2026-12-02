@@ -56,6 +56,25 @@ Routes et permissions :
 - `/api/v1/calendars` et `/api/v1/events` : **Calendrier (lecture)** pour lire, **Calendrier (écriture)** pour créer, modifier ou supprimer.
 - `/api/v1/media` : **Médiathèque**, détaillé dans la fiche Médiathèque.
 
+### Créer un dossier ou un document en blocs riches
+
+`POST /api/v1/documents` (permission **Documents (écriture)**, sinon 403) accepte ces champs : `spaceId`, `title`, `parentId`, `content`, `contentJson`, `isFolder`.
+
+- **Dossier** : `isFolder: true` crée un dossier. `content` et `contentJson` sont alors interdits (400).
+- **Parent** : `parentId` doit désigner un dossier du même espace. Un document qui n'est pas un dossier répond 400, un identifiant absent de l'espace répond 404.
+- **Homonyme** : un titre déjà utilisé dans l'espace répond 409.
+- **Contenu** : `content` (markdown) et `contentJson` (document Tiptap, racine `{"type":"doc","content":[...]}`) s'excluent l'un l'autre. Les deux ensemble répondent 400. Un corps qui n'est pas du JSON répond 400.
+- **Blocs acceptés** : paragraphe, titre, liste à puces, liste numérotée, liste de tâches, citation, bloc de code, séparateur, saut de ligne, encadré (`calloutBlock`), bloc repliable (`details`, `detailsSummary`, `detailsContent`), tableau (`table`, `tableRow`, `tableCell`, `tableHeader`), image et graphique (`chartBlock`).
+- **Styles de texte** : gras, italique, code, lien, barré, souligné.
+- **Blocs refusés** (400, « bloc non pris en charge ») : base de données, design, tableur, tableau blanc, carte mentale, carte, calendrier, chronologie, présentation, réunion, bloc synchronisé, bouton d'automatisation, bouton, fichier.
+- **Plafonds** : 512 Ko de JSON et 20 niveaux d'imbrication au plus.
+- **Liens** : `http`, `https`, `mailto`, `tel`, chemin interne commençant par `/`, ou ancre `#`.
+- **Images** : URL `http` ou `https`, ou chemin interne commençant par un seul `/`.
+- **Erreur de contenu** : un `contentJson` invalide répond 400 avec un message et un `path` qui situe l'erreur dans le JSON.
+- **Erreur interne** : un échec de création répond 500.
+
+Le document s'ouvre dans l'éditeur avec tous ses blocs. Le markdown renvoyé par `GET /api/v1/documents/{id}` est une version dérivée : encadrés, blocs repliables et tableaux y sont aplatis (le texte est conservé, la structure disparaît), de même que le barré et le souligné. L'éditeur garde la mise en page complète.
+
 Les réponses suivent l'enveloppe `{ "success": true, "data": ... }`, ou `{ "success": false, "error": "..." }` en cas d'erreur.
 
 ## Onglet Webhooks
@@ -96,7 +115,7 @@ Il configure la boîte mail personnelle utilisée pour envoyer des mails depuis 
 
 ## Synchronisation CalDAV
 
-La page **Paramètres CalDAV** (`/settings/calendar`) s'ouvre depuis l'onglet **Général**, section **Synchronisation du calendrier**, lien **Synchroniser avec un autre agenda**. Elle donne votre **URL CalDAV personnelle**, avec un bouton pour la copier, l'adresse d'**Auto-découverte** (`/.well-known/caldav`) et des guides pour Thunderbird, Apple Calendar et DAVx⁵. Identifiants : votre email et votre mot de passe LorIAx. Si votre client accepte un jeton (en-tête `Authorization: Bearer`), une clé API cochée **Calendrier (lecture)** ou **Calendrier (écriture)** convient aussi ; une clé sans permission calendrier est refusée. CalDAV doit être activé sur l'instance par l'administrateur.
+La page **Paramètres CalDAV** (`/settings/calendar`) s'ouvre depuis l'onglet **Général**, section **Synchronisation du calendrier**, lien **Synchroniser avec un autre agenda**. Elle donne votre **URL CalDAV personnelle**, avec un bouton pour la copier, l'adresse d'**Auto-découverte** (`/.well-known/caldav`) et des guides pour Thunderbird, Apple Calendar et DAVx⁵. Identifiants : votre email et votre mot de passe LorIAx. Si votre compte a une authentification à deux facteurs (clé d'accès ou application TOTP), ou si votre rôle administrateur l'impose, le mot de passe est refusé en CalDAV (réponse 401, message « clé d'API »). Créez dans l'onglet **Clés API** une clé cochée **Calendrier (lecture)** ou **Calendrier (écriture)**, puis saisissez-la à la place du mot de passe dans votre client, avec votre email comme identifiant. Si votre client accepte un jeton (en-tête `Authorization: Bearer`), une clé API cochée **Calendrier (lecture)** ou **Calendrier (écriture)** convient aussi ; une clé sans permission calendrier est refusée. CalDAV doit être activé sur l'instance par l'administrateur.
 
 ## Questions fréquentes
 

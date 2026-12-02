@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, CheckCircle2, XCircle, SkipForward, Zap, AlertTriangle } from "lucide-react";
+import { Loader2, CheckCircle2, XCircle, SkipForward, Zap, AlertTriangle, Settings, History } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { AdminSectionLayout } from "@/components/admin/admin-section-layout";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
@@ -49,6 +51,8 @@ function fmtDate(iso: string | null): string {
 }
 
 export function AutomationsAdminClient() {
+  const t = useTranslations("admin.subnav");
+  const tm = useTranslations("admin.subnav.automations");
   const [tab, setTab] = useState<Tab>("config");
   const [globalEnabled, setGlobalEnabled] = useState(true);
   const [toggling, setToggling] = useState(false);
@@ -133,26 +137,30 @@ export function AutomationsAdminClient() {
   }
 
   return (
+    <AdminSectionLayout
+      nested
+      title={tm("title")}
+      icon={Zap}
+      ariaLabel={tm("ariaLabel")}
+      backLabel={t("back")}
+      activeId={tab}
+      onSelect={(id) => setTab(id as Tab)}
+      groups={[
+        {
+          items: [
+            { id: "config", label: tm("items.config"), icon: Settings },
+            { id: "list", label: tm("items.list"), icon: Zap },
+            { id: "log", label: tm("items.log"), icon: History },
+          ],
+        },
+      ]}
+    >
     <div className="space-y-6">
-      <div className="flex gap-2 border-b border-neutral-200 dark:border-neutral-800">
-        {[
-          { id: "config" as const, label: "Configuration" },
-          { id: "list" as const, label: "Automations" },
-          { id: "log" as const, label: "Journal" },
-        ].map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            className={`px-3 py-2 text-sm font-medium border-b-2 transition-colors -mb-px ${
-              tab === t.id
-                ? "border-orange-500 text-orange-600 dark:text-orange-400"
-                : "border-transparent text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div>
+        <h1 className="mb-1 text-xl font-semibold">Automatismes</h1>
+        <p className="text-sm text-neutral-500">
+          Activation globale, inventaire des automatisations et journal de déclenchement.
+        </p>
       </div>
 
       {tab === "config" && (
@@ -369,5 +377,6 @@ export function AutomationsAdminClient() {
         </div>
       )}
     </div>
+    </AdminSectionLayout>
   );
 }

@@ -475,7 +475,7 @@ describe("VoiceNoteBlockView, traitement sans texte produit", () => {
     fetchMock.mockResolvedValue(emptyOutputState("ai_empty_token_limit"));
     renderBlock();
     const link = await screen.findByRole("link", { name: /Administration, IA/ });
-    expect(link.getAttribute("href")).toBe("/admin/ai/providers");
+    expect(link.getAttribute("href")).toBe("/admin/ai/usage");
   });
 
   it("propose d'abord la relance quand rien n'a été produit sans plafond atteint", async () => {

@@ -1,21 +1,16 @@
 "use client"
 
-import { useId, useState, type ReactNode } from "react"
+import { useDelayedTooltip } from "@/lib/ui/use-delayed-tooltip"
+import { useId, type ReactNode } from "react"
 
 /** Info-bulle au survol et au focus clavier. */
 export function Tip({ text, children, alwaysInDom = false }: { text: string; children: ReactNode; alwaysInDom?: boolean }) {
   const id = useId()
-  const [open, setOpen] = useState(false)
+  const { open, handlers: tipHandlers } = useDelayedTooltip()
   return (
     <span
       className="relative inline-flex"
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
-      onFocus={() => setOpen(true)}
-      onBlur={() => setOpen(false)}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") setOpen(false)
-      }}
+      {...tipHandlers}
     >
       {children}
       {open || alwaysInDom ? (

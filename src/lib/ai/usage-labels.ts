@@ -117,7 +117,6 @@ export const AI_USAGE_TYPES_ASSIGNABLE: readonly AiUsageType[] = [
   "summary_meeting",
   "embeddings",
   "automation_ai",
-  "help",
   "voice_note_summary",
   "voice_note_cleanup",
   "rerank",
@@ -148,6 +147,9 @@ export const AI_USAGE_TYPES_NOT_ASSIGNABLE: Record<string, string> = {
     "Le modèle vient de la configuration serveur, pas d'une affectation par usage.",
   database_ai_formula:
     "Le modèle vient de la configuration serveur, pas d'une affectation par usage.",
+  // L'aide passe par Cinder (usage chat) depuis 1.227.0 ; le type reste dans
+  // l'énumération pour afficher les anciennes lignes de journaux.
+  help: "Usage retiré : l'aide passe par Cinder, seuls les journaux gardent ce type.",
 };
 
 /** Libellé complet d'un usage, avec repli sûr sur l'identifiant inconnu. */

@@ -91,6 +91,8 @@ export type ActionId =
   | "undo"
   | "cancelUpload"
   | "retryUpload"
+  | "removeUpload"
+  | "clearFinishedUploads"
   | "pickerInsert"
   | "pickerCancel"
   | "pickerImportUrl"
@@ -237,6 +239,8 @@ export const LIBRARY_ACTIONS: Record<ActionId, LibraryAction> = {
   undo: action("undo", Undo2, "toolbar", "Ctrl+Z"),
   cancelUpload: action("cancelUpload", X, "toolbar"),
   retryUpload: action("retryUpload", RotateCcw, "toolbar"),
+  removeUpload: action("removeUpload", X, "toolbar"),
+  clearFinishedUploads: action("clearFinishedUploads", Eraser, "toolbar"),
   pickerInsert: action("pickerInsert", Check, "picker"),
   pickerCancel: action("pickerCancel", X, "picker"),
   pickerImportUrl: action("pickerImportUrl", Download, "picker"),

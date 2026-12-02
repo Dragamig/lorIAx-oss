@@ -94,6 +94,8 @@ services:
       - garage_data:/var/lib/garage/data
       - garage_meta:/var/lib/garage/meta
       - ./docker/garage/garage.toml:/etc/garage.toml:ro
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?GARAGE_RPC_SECRET manquant, générer avec openssl rand -hex 32}
     ports:
       - "127.0.0.1:3900:3900"
     healthcheck:
@@ -114,6 +116,7 @@ services:
     environment:
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:?S3_ACCESS_KEY manquant, lancer scripts/generate-env.sh}
       S3_SECRET_KEY: ${S3_SECRET_KEY:?S3_SECRET_KEY manquant, lancer scripts/generate-env.sh}
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?GARAGE_RPC_SECRET manquant, générer avec scripts/generate-env.sh}
     volumes:
       - garage_meta:/var/lib/garage/meta
       - ./docker/garage/garage.toml:/etc/garage.toml:ro

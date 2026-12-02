@@ -103,7 +103,7 @@ function inscription(opts: { ip?: string; email?: string } = {}) {
     body: JSON.stringify({
       name: "Utilisateur",
       email: opts.email ?? freshEmail(),
-      password: "motdepasse123",
+      password: "vK9#mQ2$xL7!pR4z",
     }),
   });
 }

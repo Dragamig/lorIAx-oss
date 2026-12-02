@@ -1,3 +1,5 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { calendars } from "@/lib/db/schema";
@@ -29,6 +31,15 @@ export async function GET(request: NextRequest) {
   return apiSuccess(rows.sort((a, b) => a.name.localeCompare(b.name)));
 }
 
+const createCalendarSchema = z
+  .object({
+    name: z.string().min(1).max(200),
+    description: z.string().max(2000).nullish(),
+    color: z.string().max(32).nullish(),
+    timezone: z.string().max(64).nullish(),
+  });
+// Contrat v1 : les clés inconnues sont ignorées (pas de .strict()).
+
 export async function POST(request: NextRequest) {
   const auth = await authenticateApiRequest(request);
   if ("error" in auth) return auth.error;
@@ -39,10 +50,9 @@ export async function POST(request: NextRequest) {
     return apiError("Scope calendars:write requis", 403);
   }
 
-  const body = await request.json();
-  const { name, description, color, timezone } = body;
-
-  if (!name) return apiError("name requis");
+  const parsedBody = await parseJson(request, createCalendarSchema, { envelope: "v1" });
+  if (!parsedBody.ok) return parsedBody.response;
+  const { name, description, color, timezone } = parsedBody.data;
 
   const slugify = (await import("slugify")).default;
   const crypto = await import("crypto");
@@ -53,7 +63,7 @@ export async function POST(request: NextRequest) {
     .insert(calendars)
     .values({
       name,
-      description,
+      description: description ?? undefined,
       color: color || "#3b82f6",
       timezone: timezone || "Europe/Paris",
       type: "personal",

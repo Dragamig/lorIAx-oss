@@ -9,3 +9,18 @@ import { CredentialsSignin } from "@auth/core/errors";
 export class EmailNotVerifiedError extends CredentialsSignin {
   code = "email_not_verified";
 }
+
+/** Mot de passe correct, compte protégé par un second facteur, aucun code fourni. */
+export class MfaRequiredError extends CredentialsSignin {
+  code = "mfa_required";
+}
+
+/** Second facteur fourni mais refusé (code faux, rejoué ou déjà utilisé). */
+export class MfaInvalidCodeError extends CredentialsSignin {
+  code = "mfa_invalid";
+}
+
+/** Trop d'essais sur le second facteur : verrouillage temporaire. */
+export class MfaLockedError extends CredentialsSignin {
+  code = "mfa_locked";
+}

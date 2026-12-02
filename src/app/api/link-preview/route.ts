@@ -1,3 +1,5 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { validateExternalUrl } from "@/lib/security/url-validator";
@@ -35,19 +37,17 @@ setInterval(() => {
   }
 }, 60 * 60 * 1000).unref();
 
+const linkPreviewSchema = z.object({ url: z.string().max(2048) }).strict();
+
 export async function POST(request: NextRequest) {
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
   }
 
-  let url: string;
-  try {
-    const body = await request.json();
-    url = body.url;
-  } catch {
-    return NextResponse.json({ error: "Corps de requête invalide" }, { status: 400 });
-  }
+  const parsedBody = await parseJson(request, linkPreviewSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const url = parsedBody.data.url;
 
   if (!url || typeof url !== "string") {
     return NextResponse.json({ error: "URL manquante" }, { status: 400 });

@@ -62,6 +62,10 @@ vi.mock("@/lib/org/get-org-id", () => ({
   getDefaultOrgId: async () => "org-par-defaut",
 }));
 
+// La journalisation auditSecurity (access_denied) écrit dans audit_log via
+// db.insert : ce compteur ne doit mesurer que les écritures métier.
+vi.mock("@/lib/audit/log", () => ({ auditLog: vi.fn() }));
+
 vi.mock("@/lib/db", () => ({
   db: {
     select: vi.fn(() => {

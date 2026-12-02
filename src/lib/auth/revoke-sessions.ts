@@ -2,6 +2,8 @@ import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { apiKeys, users } from "@/lib/db/schema";
 import { clearAuthUserStateCache } from "@/lib/auth";
+import { revokeAllUserAuthSessions } from "@/lib/auth/session-store";
+import { auditSecurity } from "@/lib/audit/security-events";
 
 /**
  * Coupe toutes les sessions ouvertes d'un compte : `tokenInvalidatedAt` borne
@@ -14,6 +16,8 @@ export async function revokeUserSessions(userId: string): Promise<void> {
     .set({ tokenInvalidatedAt: new Date() })
     .where(eq(users.id, userId));
   clearAuthUserStateCache(userId);
+  await revokeAllUserAuthSessions(userId);
+  auditSecurity("sessions_revoked", { userId, result: "success" });
 }
 
 /** Révoque les clés d'API `lrx_` encore actives du compte. */

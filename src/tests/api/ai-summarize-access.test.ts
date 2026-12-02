@@ -42,7 +42,7 @@ vi.mock("@/lib/auth/check-access", () => ({
 
 vi.mock("@/lib/ai/provider-resolver", () => ({
   isAnyAIProviderConfigured: vi.fn().mockResolvedValue(true),
-  getLanguageModelForUsageInOrg: vi.fn().mockResolvedValue({ languageModel: {} }),
+  getLanguageModelForUsageInOrg: vi.fn().mockResolvedValue({ languageModel: {}, locality: "cloud" }),
 }));
 
 // La route résout désormais la portée d'organisation de la requête avant
@@ -72,7 +72,7 @@ const mockGenerate = vi.mocked(generateText);
 const req = () =>
   new NextRequest("http://localhost/api/ai/summarize", {
     method: "POST",
-    body: JSON.stringify({ documentId: "doc-1" }),
+    body: JSON.stringify({ documentId: "6f1c2f3e-8a4b-4c1d-9e2a-3b5d7c9e1a11" }),
     headers: { "content-type": "application/json" },
   });
 
@@ -81,10 +81,11 @@ beforeEach(() => {
   selectCall = 0;
   docRows = [
     {
-      id: "doc-1",
+      id: "6f1c2f3e-8a4b-4c1d-9e2a-3b5d7c9e1a11",
       title: "Doc secret",
       spaceId: "space-org-b",
       filePath: "doc.md",
+      classification: "public",
       contentText: "Contenu confidentiel",
     },
   ];
@@ -108,8 +109,17 @@ describe("POST /api/ai/summarize — contrôle d'accès", () => {
     expect(mockAccess).toHaveBeenCalledWith(
       expect.objectContaining({ id: "user-a" }),
       "space-org-b",
-      "doc-1"
+      "6f1c2f3e-8a4b-4c1d-9e2a-3b5d7c9e1a11"
     );
     expect(mockGenerate).toHaveBeenCalled();
+  });
+
+  it("répond 403 sans appeler le modèle si la classification dépasse le plafond du fournisseur cloud", async () => {
+    mockAccess.mockResolvedValue(true);
+    (docRows[0] as { classification: string }).classification = "secret";
+    const { POST } = await import("@/app/api/ai/summarize/route");
+    const res = await POST(req());
+    expect(res.status).toBe(403);
+    expect(mockGenerate).not.toHaveBeenCalled();
   });
 });

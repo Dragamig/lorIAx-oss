@@ -1,4 +1,4 @@
-import { wrapInLayout } from "./base-layout";
+import { wrapInLayout, escapeHtml, safeUrl } from "./base-layout";
 
 interface NotificationTemplateParams {
   userName: string;
@@ -29,23 +29,23 @@ export function notificationEmail(params: NotificationTemplateParams) {
       Nouvelle notification
     </h2>
     <p style="margin:0 0 16px;font-size:14px;color:#3f3f46;line-height:1.6;">
-      Bonjour ${params.userName},
+      Bonjour ${escapeHtml(params.userName)},
     </p>
     <p style="margin:0 0 16px;font-size:14px;color:#3f3f46;line-height:1.6;">
-      <strong>${params.actorName}</strong> ${action}
-      <strong>${params.documentTitle}</strong>.
+      <strong>${escapeHtml(params.actorName)}</strong> ${action}
+      <strong>${escapeHtml(params.documentTitle)}</strong>.
     </p>
     ${
       params.message
         ? `<div style="margin:0 0 24px;padding:12px 16px;background-color:#f4f4f5;border-radius:8px;border-left:3px solid #a1a1aa;">
-            <p style="margin:0;font-size:13px;color:#3f3f46;line-height:1.5;">${params.message}</p>
+            <p style="margin:0;font-size:13px;color:#3f3f46;line-height:1.5;">${escapeHtml(params.message)}</p>
           </div>`
         : ""
     }
     <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 24px;">
       <tr>
         <td style="background-color:#18181b;border-radius:8px;padding:12px 24px;">
-          <a href="${params.documentUrl}" style="color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;">
+          <a href="${safeUrl(params.documentUrl)}" style="color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;">
             Voir le document
           </a>
         </td>

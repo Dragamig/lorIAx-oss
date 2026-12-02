@@ -83,7 +83,7 @@ const routes = [
   {
     label: "register",
     call: (email: string) =>
-      register(req("/api/auth/register", { name: "Utilisateur", email, password: "motdepasse123" })),
+      register(req("/api/auth/register", { name: "Utilisateur", email, password: "vK9#mQ2$xL7!pR4z" })),
     // register: one select (accounts)
     free: () => dbState.queue.push([]),
     known: (row: Record<string, unknown>) => dbState.queue.push([row]),

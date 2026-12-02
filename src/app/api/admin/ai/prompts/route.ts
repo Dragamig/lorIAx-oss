@@ -5,6 +5,25 @@ import { eq, sql, count } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { hasGlobalRole } from "@/lib/auth/rbac";
 import { BUILTIN_PROMPTS } from "@/lib/ai/builtin-prompts";
+import { aiUsageTypeEnum } from "@/lib/db/schema-ai";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
+
+const promptVariableSchema = z
+  .object({ name: z.string().max(100), description: z.string().max(2000).optional() })
+  .strict();
+const createPromptSchema = z
+  .object({
+    name: z.string().min(1).max(255),
+    slug: z.string().min(1).max(255),
+    usageType: z.enum(aiUsageTypeEnum.enumValues),
+    description: z.string().max(5000).nullish(),
+    systemPrompt: z.string().min(1).max(200_000),
+    userPromptTemplate: z.string().max(200_000).nullish(),
+    variables: z.array(promptVariableSchema).max(100).optional(),
+    changeNote: z.string().min(1).max(2000),
+  })
+  .strict();
 
 export async function GET() {
   const user = await getSessionUser();
@@ -69,7 +88,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
   }
 
-  const body = await request.json();
+  const parsedBody = await parseJson(request, createPromptSchema);
+  if (!parsedBody.ok) return parsedBody.response;
   const {
     name,
     slug,
@@ -79,7 +99,7 @@ export async function POST(request: NextRequest) {
     userPromptTemplate,
     variables,
     changeNote,
-  } = body;
+  } = parsedBody.data;
 
   if (!name || !slug || !usageType || !systemPrompt || !changeNote) {
     return NextResponse.json(

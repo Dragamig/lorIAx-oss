@@ -2,8 +2,8 @@
  * Fusion des valeurs `system_settings`.
  *
  * Plusieurs écrans d'administration écrivent la MEME clé (`rolePermissions` est
- * écrite par /admin/system et par /admin/ai/settings, `whisper` par /admin/system
- * et /admin/ai/settings, etc.). Chaque page reconstruit l'objet complet depuis
+ * écrite par /admin/system et par /admin/ai/access, `whisper` par /admin/system
+ * et /admin/ai/self-hosted, etc.). Chaque page reconstruit l'objet complet depuis
  * ses propres valeurs par défaut : un enregistrement en remplacement intégral
  * efface donc les champs gérés par l'autre page. Ce module fournit la fusion
  * appliquée par les routes PUT avant écriture.

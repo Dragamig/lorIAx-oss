@@ -1,3 +1,5 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { Readable } from "stream";
@@ -14,6 +16,7 @@ import {
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_SIZE_BYTES = 5 * 1024 * 1024; // 5 Mo
+const designSchema = z.record(z.string().max(200), z.unknown());
 
 function validateId(id: string): boolean {
   return UUID_REGEX.test(id);
@@ -92,12 +95,10 @@ export async function PUT(
     return NextResponse.json({ error: "Identifiant invalide" }, { status: 400 });
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Corps JSON invalide" }, { status: 400 });
-  }
+  // Document de design (objet Fabric) : forme libre, borné en taille.
+  const parsedBody = await parseJson(request, designSchema, { maxBytes: MAX_SIZE_BYTES });
+  if (!parsedBody.ok) return parsedBody.response;
+  const body = parsedBody.data;
 
   const serialized = JSON.stringify(body);
   if (serialized.length > MAX_SIZE_BYTES) {

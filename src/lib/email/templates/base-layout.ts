@@ -1,3 +1,24 @@
+/** Échappe une valeur texte avant interpolation dans du HTML. */
+export function escapeHtml(value: string): string {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/** URL pour un attribut href : http(s) uniquement, sinon "#", puis échappée. */
+export function safeUrl(value: string): string {
+  const v = String(value).trim();
+  return /^https?:\/\//i.test(v) ? escapeHtml(v) : "#";
+}
+
+/** Texte multi-lignes vers paragraphes HTML, chaque ligne échappée. */
+export function textToHtml(text: string): string {
+  return text.split("\n").map((line) => `<p>${escapeHtml(line)}</p>`).join("");
+}
+
 /**
  * Wrap email content in the LorIAx base HTML layout.
  */

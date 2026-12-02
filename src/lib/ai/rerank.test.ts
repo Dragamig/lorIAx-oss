@@ -22,6 +22,7 @@ import {
   fetchLimitForRerank,
   parseRerankResponse,
   rerankCandidates,
+  rerankCandidatesScored,
   clearRerankCache,
 } from "./rerank";
 
@@ -30,6 +31,7 @@ const PROVIDER = {
   baseUrl: "https://api.infomaniak.com/2/ai/1/cohere/v2",
   model: "BAAI/bge-reranker-v2-m3",
   providerId: "p1",
+  locality: "cloud" as "local" | "cloud",
 };
 
 type Doc = { id: string; texte: string };
@@ -48,6 +50,7 @@ function reponse(results: Array<{ index: number; relevance_score: number }>) {
 
 beforeEach(() => {
   clearRerankCache();
+  PROVIDER.locality = "cloud";
   vi.mocked(isRerankEnabledFor).mockResolvedValue(true);
   vi.mocked(resolveRerankProviderInOrg).mockResolvedValue(PROVIDER);
 });
@@ -167,6 +170,74 @@ describe("rerankCandidates", () => {
 
     expect(out.map((d) => d.id)).toEqual(["c", "a"]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("plafond de classification : un extrait confidentiel n'est jamais envoye a un reclasseur cloud", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      reponse([
+        { index: 1, relevance_score: 0.9 },
+        { index: 0, relevance_score: 0.5 },
+      ])
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const docs = [
+      { id: "a", texte: "interne-a", c: "internal" },
+      { id: "s", texte: "SECRET-TEXTE", c: "confidential" },
+      { id: "b", texte: "public-b", c: "public" },
+    ];
+    const out = await rerankCandidates("question", docs, {
+      getText: (d) => d.texte,
+      getClassification: (d) => d.c,
+      topN: 3,
+      surface: "search",
+      organizationId: null,
+    });
+    const sent = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(sent.documents).toEqual(["interne-a", "public-b"]);
+    expect(JSON.stringify(sent)).not.toContain("SECRET");
+    // Reordonne les extraits envoyes, l'extrait retenu garde sa place en queue.
+    expect(out.map((d) => d.id)).toEqual(["b", "a", "s"]);
+  });
+
+  it("plafond : classification absente ou inconnue traitee comme secrete", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const docs = [
+      { id: "a", texte: "x", c: undefined as string | undefined },
+      { id: "b", texte: "y", c: "bizarre" },
+    ];
+    const out = await rerankCandidates("question", docs, {
+      getText: (d) => d.texte,
+      getClassification: (d) => d.c,
+      topN: 2,
+      surface: "search",
+      organizationId: null,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(out.map((d) => d.id)).toEqual(["a", "b"]);
+  });
+
+  it("plafond : un reclasseur local recoit aussi le confidentiel", async () => {
+    PROVIDER.locality = "local";
+    const fetchMock = vi.fn().mockResolvedValue(
+      reponse([
+        { index: 1, relevance_score: 0.9 },
+        { index: 0, relevance_score: 0.5 },
+      ])
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const docs = [
+      { id: "a", texte: "a", c: "internal" },
+      { id: "s", texte: "s", c: "confidential" },
+    ];
+    await rerankCandidates("question", docs, {
+      getText: (d) => d.texte,
+      getClassification: (d) => d.c,
+      topN: 2,
+      surface: "search",
+      organizationId: null,
+    });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string).documents).toEqual(["a", "s"]);
   });
 
   it("resout le fournisseur dans la portee exacte recue, sans repli implicite", async () => {
@@ -487,5 +558,80 @@ describe("rerankCandidates", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(out.map((d) => d.id)).toEqual(["c", "a"]);
+  });
+});
+
+describe("rerankCandidatesScored", () => {
+  const opts = {
+    getText: (d: Doc) => d.texte,
+    topN: 10,
+    surface: "search" as const,
+    organizationId: null,
+  };
+
+  it("rend les scores du fournisseur dans l'ordre reclasse", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        reponse([
+          { index: 1, relevance_score: 0.9 },
+          { index: 0, relevance_score: 0.1 },
+          { index: 2, relevance_score: 0.5 },
+        ])
+      )
+    );
+    const out = await rerankCandidatesScored("question", DOCS, opts);
+    expect(out.items.map((i) => i.item.id)).toEqual(["b", "c", "a"]);
+    expect(out.items.map((i) => i.score)).toEqual([0.9, 0.5, 0.1]);
+    expect(out.reranked).toBe(true);
+  });
+
+  it("repli : interrupteur eteint", async () => {
+    vi.mocked(isRerankEnabledFor).mockResolvedValue(false);
+    const out = await rerankCandidatesScored("question", DOCS, opts);
+    expect(out.reranked).toBe(false);
+    expect(out.items.map((i) => i.score)).toEqual([null, null, null]);
+    expect(out.items.map((i) => i.item.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("repli : HTTP en erreur", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 500 }));
+    const out = await rerankCandidatesScored("question", DOCS, opts);
+    expect(out.reranked).toBe(false);
+    expect(out.items.map((i) => i.score)).toEqual([null, null, null]);
+    expect(out.items.map((i) => i.item.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("reponse partielle : candidats absents sans score", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        reponse([
+          { index: 3, relevance_score: 0.9 },
+          { index: 0, relevance_score: 0.5 },
+        ])
+      )
+    );
+    const docs: Doc[] = ["a", "b", "c", "d", "e"].map((id) => ({ id, texte: id + id }));
+    const out = await rerankCandidatesScored("question", docs, opts);
+    expect(out.items.map((i) => i.item.id)).toEqual(["d", "a", "b", "c", "e"]);
+    expect(out.items.map((i) => i.score)).toEqual([0.9, 0.5, null, null, null]);
+    expect(out.reranked).toBe(true);
+  });
+
+  it("cache : second appel identique garde scores et reranked", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      reponse([
+        { index: 2, relevance_score: 0.8 },
+        { index: 0, relevance_score: 0.4 },
+        { index: 1, relevance_score: 0.2 },
+      ])
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const first = await rerankCandidatesScored("question", DOCS, opts);
+    const second = await rerankCandidatesScored("question", DOCS, opts);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(second).toEqual(first);
+    expect(second.reranked).toBe(true);
   });
 });

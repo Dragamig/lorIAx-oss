@@ -4,6 +4,33 @@ Toutes les modifications notables sont consignées dans ce fichier.
 
 Le format est inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), et le projet suit [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [2.2.0] - 2026-12-02
+
+lorIAx-oss 2.2.0, basée sur LorIAx 1.239.4.
+
+### Ajouté
+
+- **Workflows de sécurité GitHub** : CodeQL, OpenSSF Scorecard, génération de SBOM et détection de secrets (trufflehog).
+- **Authentification multifacteur** : TOTP et clés d'accès, obligatoire pour les administrateurs. Sessions révocables côté serveur, journal d'audit des connexions et des actions d'administration.
+- **Médiathèque** : extraction de zip (sous-dossiers recréés, plafonds de taille), « Vider les terminés » dans la file d'envoi.
+- **API v1** : création de dossiers et de documents en blocs riches par `POST /api/v1/documents`.
+- **Cinder** : décision de s'appuyer sur la documentation fondée sur le score du reranker, réponse dans la langue du dernier message.
+
+### Sécurité
+
+- Remédiation ASVS 5.0 niveau 2 : autorisation des documents et des modèles, IDOR des commentaires, contrôle d'origine sur les écritures, validation des corps JSON, injection de prompt neutralisée dans le RAG, plafond de classification par nature du fournisseur IA.
+
+### Mise à jour depuis 2.1.0
+
+- **`GARAGE_RPC_SECRET` obligatoire** : le compose n'a plus de secret par défaut. Générer une valeur avec `openssl rand -hex 32` (ou `scripts/generate-env.sh`) avant de relancer.
+- **Fournisseurs IA locaux** : la colonne `ai_providers.locality` vaut `cloud` par défaut. Déclarer les fournisseurs locaux (Ollama) dans `/admin/ai/providers` ou par `AI_PROVIDER_LOCALITY=local`, puis relancer la réindexation. Sans cela, les documents `confidential` et `secret` sont refusés au résumé et retirés du RAG, et leurs vecteurs sont purgés à la prochaine indexation.
+- **CalDAV** : les comptes administrateurs et ceux dotés d'un facteur MFA vérifié se connectent par clé d'API (`lrx_`, scope calendrier) et non plus par mot de passe.
+- **Migrations** 0079 à 0082 (sessions, MFA, localité des fournisseurs) : appliquées par `app-migrate` avant le runtime. Une reconnexion unique des utilisateurs est à prévoir.
+
+### Corrigé
+
+- Création de documents par automatisme sur homonyme (« titre 2 », « titre 3 »…), page d'enrôlement MFA, info-bulles rognées, aperçu SVG de la médiathèque, menus en mode sombre.
+
 ## [2.1.0] - 2026-11-27
 
 lorIAx-oss 2.1.0, basée sur LorIAx 1.227.x.

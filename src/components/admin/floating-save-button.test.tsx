@@ -57,4 +57,17 @@ describe("AdminSaveBar", () => {
     expect(screen.getByRole("tooltip", { hidden: true }).textContent).toBe("Aucune modification à enregistrer");
     expect(button.getAttribute("aria-describedby")).toBeTruthy();
   });
+
+  it("blockedHint désactive le bouton et s'affiche dans l'info-bulle, avant disabledHint", () => {
+    const onSave = vi.fn();
+    render(
+      <AdminSaveBar onSave={onSave} saving={false} isDirty disabledHint="Rien à enregistrer" blockedHint="Saisie invalide" />,
+    );
+    const button = screen.getByRole("button", { name: /enregistrer/i }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.focus(button.parentElement as HTMLElement);
+    expect(screen.getByRole("tooltip").textContent).toBe("Saisie invalide");
+  });
 });

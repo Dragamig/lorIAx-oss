@@ -46,7 +46,7 @@ const TYPE_ICON: Record<ProposalPayload["type"], LucideIcon> = {
 };
 
 const BTN =
-  "inline-flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-sm font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-sm font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50";
 const BTN_PRIMARY = `${BTN} border-transparent bg-primary text-primary-foreground hover:bg-primary/90`;
 const BTN_OUTLINE = `${BTN} border-border bg-background hover:bg-muted`;
 
@@ -125,7 +125,7 @@ function Stat({ value, label, warn }: { value: ReactNode; label: string; warn?: 
   return (
     <div className={`min-h-14 min-w-0 rounded-lg px-3 py-2 ${warn ? "bg-amber-50 dark:bg-amber-500/10" : "bg-muted"}`}>
       <dd className="truncate text-base font-semibold">{value}</dd>
-      <dt className={`truncate text-xs ${warn ? "text-amber-900 dark:text-amber-300" : "text-muted-foreground"}`}>{label}</dt>
+      <dt className={`break-words text-xs ${warn ? "text-amber-900 dark:text-amber-300" : "text-muted-foreground"}`}>{label}</dt>
     </div>
   );
 }
@@ -390,7 +390,7 @@ export function ProposalCard({ proposalId, fullWidth = false }: { proposalId: st
 
       <div className="space-y-2 p-3">
         <p className="truncate text-xs text-muted-foreground">Base : {proposal.databaseName || "inconnue"}</p>
-        <dl className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <dl className="grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-2">
           <Stat
             value={isMerge ? payload.groups.filter((g) => !g.excluded).length : proposal.rowCount}
             label={isMerge ? "groupes de doublons" : "lignes concernées"}
@@ -419,7 +419,7 @@ export function ProposalCard({ proposalId, fullWidth = false }: { proposalId: st
         )
       ) : null}
 
-      <footer className="flex h-12 items-center gap-2 border-t border-border px-3">
+      <footer className="flex min-h-12 flex-wrap items-center gap-2 border-t border-border px-3 py-2">
         <ActionButton
           label={detailLabel}
           icon={open ? EyeOff : Eye}

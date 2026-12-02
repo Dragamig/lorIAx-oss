@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { canCrossOrgBoundary, INSTANCE_ADMIN_ONLY_MESSAGE } from "@/lib/auth/rbac";
 import { getEmailConfig, verifySmtp } from "@/lib/email/provider";
-import logger from "@/lib/logger";
+import {
+  safeErrorResponse,
+  classifyMailError,
+  MAIL_ERROR_LABELS,
+} from "@/lib/api/safe-error";
 
 /**
  * AZ-08, porte dérobée par l'exercice de la configuration.
@@ -67,11 +71,11 @@ export async function POST() {
       message: `Email de test envoyé à ${user.email}`,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Erreur inconnue";
-    logger.error("[smtp-test] Erreur: %s", message);
-    return NextResponse.json(
-      { error: `Échec de la connexion SMTP : ${message}` },
-      { status: 500 }
-    );
+    const code = classifyMailError(err);
+    return safeErrorResponse(err, {
+      context: "smtp-test",
+      message: `Échec de la connexion SMTP : ${MAIL_ERROR_LABELS[code]}`,
+      extra: { code },
+    });
   }
 }

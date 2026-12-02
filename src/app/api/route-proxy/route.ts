@@ -1,3 +1,5 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { checkRateLimitAsync, getClientIpOrNull, RATE_LIMITS } from "@/lib/rate-limit";
@@ -35,6 +37,14 @@ function decodePolyline(encoded: string): [number, number][] {
  * Proxy server-side pour le calcul d'itinéraires via OSRM ou Google Maps Directions.
  * Convertit les coordonnées [lng,lat] (OSRM) → [lat,lng] (Leaflet) côté serveur.
  */
+const routeProxySchema = z
+  .object({
+    coordinates: z.array(z.unknown()).max(25),
+    profile: z.string().max(32).optional(),
+    engine: z.string().max(32).optional(),
+  })
+  .strict();
+
 export async function POST(req: NextRequest) {
   const user = await getSessionUser();
   if (!user) {
@@ -53,13 +63,13 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  let body;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
-  }
-  const { coordinates, profile, engine = "osrm" } = body;
+  const parsedBody = await parseJson(req, routeProxySchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { profile: rawProfile, engine: rawEngine = "osrm" } = parsedBody.data;
+  // Types resserrés ci-dessous par validation explicite (messages d'erreur conservés).
+  const coordinates = parsedBody.data.coordinates as number[][];
+  const engine = rawEngine as (typeof VALID_ENGINES)[number];
+  const profile = rawProfile as (typeof VALID_PROFILES)[number] | undefined;
 
   // Validation engine
   if (!VALID_ENGINES.includes(engine)) {

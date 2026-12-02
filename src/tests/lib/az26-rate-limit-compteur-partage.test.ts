@@ -118,7 +118,7 @@ const registerRequest = (ip: string) =>
     body: JSON.stringify({
       name: "Test",
       email: `az26-${seq++}@example.test`,
-      password: "motdepasse123",
+      password: "Zq7-Lune-Verte-42",
     }),
   });
 
@@ -183,7 +183,7 @@ describe("AZ-26 — le compteur partagé est réellement utilisé", () => {
 
   it("applique aussi un palier par adresse électronique, actif sans adresse IP", async () => {
     const email = `az26-email-${Date.now()}@example.test`;
-    const body = JSON.stringify({ name: "Test", email, password: "motdepasse123" });
+    const body = JSON.stringify({ name: "Test", email, password: "Zq7-Lune-Verte-42" });
     const noIpRequest = () =>
       new Request("http://localhost/api/auth/register", {
         method: "POST",

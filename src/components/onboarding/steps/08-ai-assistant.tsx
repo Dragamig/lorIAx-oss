@@ -3,11 +3,11 @@ import type { StepDef } from "./index";
 
 export const step08: StepDef = {
   id: "ai-assistant",
-  title: "L’assistant IA",
+  title: "Cinder",
   body: () => (
     <>
       <p>
-        Pose tes questions <strong>sur tes propres documents</strong> : l’assistant va chercher les
+        Pose tes questions <strong>sur tes propres documents</strong> : Cinder va chercher les
         passages pertinents dans les espaces auxquels tu as accès, puis te répond en s’appuyant
         dessus. Rien de ce que tu n’as pas le droit de voir n’entre dans sa réponse.
       </p>

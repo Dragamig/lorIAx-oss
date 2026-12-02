@@ -92,19 +92,31 @@ vi.mock("@/lib/ai/provider-resolver", async (importOriginal) => ({
 vi.mock("@/lib/ai/rerank", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ai/rerank")>()),
   rerankCandidates: vi.fn(async (_q: string, items: unknown[]) => items),
+  // La base d'aide passe par la variante qui rend aussi le score.
+  rerankCandidatesScored: vi.fn(async (_q: string, items: unknown[]) => ({
+    items: items.map((item) => ({ item, score: null })),
+    reranked: false,
+  })),
 }));
 
 import { getSessionUser } from "@/lib/auth/get-user";
-import { rerankCandidates } from "@/lib/ai/rerank";
+import { rerankCandidates, rerankCandidatesScored } from "@/lib/ai/rerank";
 import { searchKb } from "@/lib/kb/kb";
 
 const mockUser = vi.mocked(getSessionUser);
 const mockRerank = vi.mocked(rerankCandidates);
+const mockRerankScored = vi.mocked(rerankCandidatesScored);
 
 /** Options remises au dernier appel de `rerankCandidates`. */
 function dernieresOptions(): Record<string, unknown> {
   expect(mockRerank.mock.calls.length).toBeGreaterThan(0);
   return mockRerank.mock.calls.at(-1)![2] as unknown as Record<string, unknown>;
+}
+
+/** Options remises au dernier appel de `rerankCandidatesScored` (base d'aide). */
+function dernieresOptionsKb(): Record<string, unknown> {
+  expect(mockRerankScored.mock.calls.length).toBeGreaterThan(0);
+  return mockRerankScored.mock.calls.at(-1)![2] as unknown as Record<string, unknown>;
 }
 
 beforeEach(() => {
@@ -161,7 +173,7 @@ describe("base de connaissances d'aide : portée d'instance, écrite et non déd
 
     await searchKb("fournisseur", 5, "user-1");
 
-    expect(dernieresOptions()).toHaveProperty("organizationId", "org-instance-unique");
+    expect(dernieresOptionsKb()).toHaveProperty("organizationId", "org-instance-unique");
   });
 
   it("ne prend jamais l'organisation d'un tenant, même quand la requête en a une", async () => {
@@ -176,6 +188,6 @@ describe("base de connaissances d'aide : portée d'instance, écrite et non déd
 
     await searchKb("fournisseur", 5, "user-1");
 
-    expect(dernieresOptions().organizationId).toBeNull();
+    expect(dernieresOptionsKb().organizationId).toBeNull();
   });
 });

@@ -167,7 +167,9 @@ export function canEditDocument(
     return hasPermissionLevel(spacePermission, "editor");
   }
 
-  return userGlobalRole === "editor";
+  // Fail-closed : le rôle global "editor" ne donne aucun droit d'édition
+  // sans permission explicite (document ou espace).
+  return false;
 }
 
 export function canViewDocument(

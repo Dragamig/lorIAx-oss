@@ -24,6 +24,8 @@ interface AdminSaveBarProps {
   pendingLabel?: ReactNode;
   /** Info-bulle affichée sur le bouton désactivé faute de modifications (isDirty à false). */
   disabledHint?: string;
+  /** Bloque l'enregistrement (saisie invalide) : bouton désactivé, ce texte est son info-bulle, prioritaire sur disabledHint. */
+  blockedHint?: string;
   /** Extra actions rendered just before the save button (test buttons, etc.). */
   children?: ReactNode;
   className?: string;
@@ -46,12 +48,15 @@ export function AdminSaveBar({
   label = "Enregistrer",
   pendingLabel,
   disabledHint,
+  blockedHint,
   children,
   className,
 }: AdminSaveBarProps) {
   const tracksChanges = isDirty !== undefined;
   const hasPendingChanges = tracksChanges && isDirty === true;
-  const disabled = saving || (tracksChanges && !isDirty);
+  const blocked = blockedHint !== undefined;
+  const disabled = saving || blocked || (tracksChanges && !isDirty);
+  const tooltip = blocked ? blockedHint : disabledHint;
 
   const saveButton = (
     <Button onClick={onSave} disabled={disabled}>
@@ -101,8 +106,8 @@ export function AdminSaveBar({
 
         {children}
 
-        {disabledHint && disabled && !saving ? (
-          <Hint label={disabledHint} disabled align="end">
+        {tooltip && disabled && !saving ? (
+          <Hint label={tooltip} disabled align="end">
             {saveButton}
           </Hint>
         ) : (

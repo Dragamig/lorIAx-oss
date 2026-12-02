@@ -461,7 +461,7 @@ export function AdminSystemTab() {
                   </button>
                   <span
                     role="tooltip"
-                    className="pointer-events-none absolute right-0 top-full z-10 mt-1 hidden w-max max-w-xs rounded-md bg-foreground px-2 py-1 text-xs text-background group-hover:block group-focus-within:block"
+                    className="pointer-events-none absolute right-0 top-full z-10 mt-1 invisible opacity-0 transition-[opacity,visibility] duration-0 w-max max-w-xs rounded-md bg-foreground px-2 py-1 text-xs text-background group-hoverNone:visible group-hoverNone:opacity-100 group-hoverNone:delay-[3000ms] group-focus-withinNone:visible group-focus-withinNone:opacity-100 group-focus-withinNone:delay-[3000ms]"
                   >
                     {tip}
                   </span>
@@ -724,7 +724,7 @@ export function AdminSystemTab() {
         </div>
         <p className="text-xs text-muted-foreground mt-2">
           Les permissions IA (chat, playground, logs) sont gérées dans la{" "}
-          <a href="/admin/ai/settings" className="text-primary hover:underline">section Intelligence artificielle</a>.
+          <a href="/admin/ai/access" className="text-primary hover:underline">section Intelligence artificielle</a>.
         </p>
       </section>
 

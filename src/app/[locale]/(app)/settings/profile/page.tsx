@@ -3,10 +3,13 @@
 // Ancrée par /settings/profile#badges (lien depuis la checklist d'onboarding).
 
 import { BadgesPanel } from "@/components/onboarding/badges-panel";
+import { SecuritySection } from "@/components/auth/mfa/security-section";
+import { getSessionUser } from "@/lib/auth/get-user";
 
 export const dynamic = "force-dynamic";
 
-export default function ProfilePage() {
+export default async function ProfilePage() {
+  const user = await getSessionUser();
   return (
     <div className="mx-auto max-w-4xl space-y-8 p-6">
       <header>
@@ -16,6 +19,7 @@ export default function ProfilePage() {
         </p>
       </header>
       <BadgesPanel />
+      <SecuritySection email={user?.email ?? ""} />
     </div>
   );
 }

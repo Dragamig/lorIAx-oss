@@ -63,6 +63,7 @@
 
 /* LorIAx Light Mode — neutre chaud, accents colorés */
 :root {
+  color-scheme: light;
   --background: #FFFFFF;
   --foreground: #37352F;
   --card: #FFFFFF;
@@ -122,6 +123,7 @@
 
 /* LorIAx Dark Mode — neutre chaud sombre */
 .dark {
+  color-scheme: dark;
   --background: #191919;
   --foreground: #E3E2DE;
   --card: #202020;

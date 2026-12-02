@@ -1,6 +1,7 @@
 "use client"
 
-import { useId, useState, type ReactNode } from "react"
+import { useDelayedTooltip } from "@/lib/ui/use-delayed-tooltip"
+import { useId, type ReactNode } from "react"
 import { useTranslations } from "next-intl"
 
 import { Button } from "@/components/ui/button"
@@ -46,7 +47,7 @@ export function ActionButton({
 }: Props) {
   const t = useTranslations()
   const tipId = useId()
-  const [open, setOpen] = useState(false)
+  const { open, handlers: tipHandlers } = useDelayedTooltip()
   const def = LIBRARY_ACTIONS[id]
   const Icon = def.icon
   const label = labelOverride ?? t(def.labelKey)
@@ -62,13 +63,7 @@ export function ActionButton({
   return (
     <span
       className={`relative inline-flex ${wrapperClassName ?? ""}`}
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
-      onFocus={() => setOpen(true)}
-      onBlur={() => setOpen(false)}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") setOpen(false)
-      }}
+      {...tipHandlers}
     >
       <Button
         type="button"

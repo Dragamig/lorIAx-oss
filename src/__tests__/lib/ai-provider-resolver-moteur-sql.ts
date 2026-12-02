@@ -78,8 +78,8 @@ export const donnees: {
 /** Espace, document, note et base d'un tenant, pour la dérivation de portée. */
 export const ESPACE_ACME = "space-acme";
 export const ESPACE_VICTIME = "space-victime";
-export const DOCUMENT_ACME = "doc-acme";
-export const DOCUMENT_VICTIME = "doc-victime";
+export const DOCUMENT_ACME = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+export const DOCUMENT_VICTIME = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 export const NOTE_ACME = "note-acme";
 export const NOTE_VICTIME = "note-victime";
 export const BASE_ACME = "base-acme";
@@ -134,6 +134,7 @@ export function reinitialiser() {
       spaceId: ESPACE_ACME,
       filePath: "acme.md",
       contentText: "Contenu d'Acme",
+      classification: "public",
     },
     {
       id: DOCUMENT_VICTIME,
@@ -141,6 +142,7 @@ export function reinitialiser() {
       spaceId: ESPACE_VICTIME,
       filePath: "victime.md",
       contentText: "Contenu de Victime",
+      classification: "public",
     },
   ];
   donnees.voice_notes = [

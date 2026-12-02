@@ -1,3 +1,5 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { users, spaces } from "@/lib/db/schema";
@@ -10,14 +12,36 @@ import { clearAuthUserStateCache } from "@/lib/auth";
 import bcrypt from "bcryptjs";
 import slugify from "slugify";
 import { sendEmail } from "@/lib/email/send";
-import { accountCreatedEmail } from "@/lib/email/templates/account-created";
+import { passwordResetEmail } from "@/lib/email/templates/password-reset";
+import { createPasswordResetLink, ACTIVATION_TOKEN_EXPIRY_MINUTES } from "@/lib/auth/password-reset";
+import { randomBytes } from "crypto";
 import { initRepository } from "@/lib/git/repository";
 import { ensurePersonalCalendar } from "@/lib/calendar/auto-provision";
 import { getHooks } from "@/lib/modules/hooks";
 import logger from "@/lib/logger";
+import { auditSecurity } from "@/lib/audit/security-events";
 import { getRequestOrgId } from "@/lib/org/get-request-org";
 import { getOrgMemberIds } from "@/lib/org/org-members";
 import { deletePersonalViewsOf } from "@/lib/databases/view-cleanup";
+
+const createUserSchema = z
+  .object({
+    name: z.string().max(200),
+    email: z.string().max(320),
+    globalRole: z.string().max(32).optional(),
+  })
+  .strict();
+
+const updateUserSchema = z
+  .object({
+    id: z.string().uuid(),
+    globalRole: z.string().max(32).optional(),
+    name: z.string().max(200).optional(),
+    capabilities: z.array(z.string().max(64)).max(16).optional(),
+  })
+  .strict();
+
+const deleteUserSchema = z.object({ id: z.string().uuid() }).strict();
 
 export async function GET() {
   const user = await getSessionUser();
@@ -33,6 +57,9 @@ export async function GET() {
     return NextResponse.json({ error: "Organisation introuvable" }, { status: 404 });
   }
   const memberIds = await getOrgMemberIds(orgId);
+  if (user.globalRole !== "super_admin" && !memberIds.includes(user.id)) {
+    return NextResponse.json({ error: "Organisation introuvable" }, { status: 404 });
+  }
   if (memberIds.length === 0) {
     return NextResponse.json([]);
   }
@@ -63,19 +90,17 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const body = await request.json();
-    const { name, email, password, globalRole, sendWelcomeEmail } = body;
+    const parsed = await parseJson(request, createUserSchema);
+    if (!parsed.ok) return parsed.response;
+    const { name, email, globalRole } = parsed.data;
 
-    if (!name?.trim() || !email?.trim() || !password) {
-      return NextResponse.json({ error: "Nom, email et mot de passe requis" }, { status: 400 });
-    }
-    if (password.length < 8) {
-      return NextResponse.json({ error: "Le mot de passe doit faire au moins 8 caractères" }, { status: 400 });
+    if (!name?.trim() || !email?.trim()) {
+      return NextResponse.json({ error: "Nom et email requis" }, { status: 400 });
     }
 
     const validRoles = ["viewer", "editor", "admin", "super_admin"] as const;
     type ValidRole = typeof validRoles[number];
-    const requestedRole = (validRoles as readonly string[]).includes(globalRole) ? globalRole : "editor";
+    const requestedRole = (validRoles as readonly string[]).includes(globalRole ?? "") ? (globalRole as ValidRole) : "editor";
 
     if (requestedRole === "super_admin" && !hasGlobalRole(user.globalRole, "super_admin")) {
       return NextResponse.json({ error: "Seul un super admin peut créer un super admin" }, { status: 403 });
@@ -87,6 +112,10 @@ export async function POST(request: NextRequest) {
     // Organisation du sous-domaine courant : l'admin agit dans son org.
     const orgId = await getRequestOrgId(user);
     if (!orgId) {
+      return NextResponse.json({ error: "Organisation introuvable" }, { status: 404 });
+    }
+
+    if (user.globalRole !== "super_admin" && !(await getOrgMemberIds(orgId)).includes(user.id)) {
       return NextResponse.json({ error: "Organisation introuvable" }, { status: 404 });
     }
 
@@ -109,7 +138,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Un compte avec cet email existe déjà" }, { status: 400 });
     }
 
-    const passwordHash = await bcrypt.hash(password, 12);
+    // Secret aléatoire jamais transmis : l'utilisateur choisit son mot de passe
+    // via le lien d'activation (mustResetPassword).
+    const passwordHash = await bcrypt.hash(randomBytes(32).toString("hex"), 12);
 
     // Création atomique : compte + adhésion org + espace personnel dans une
     // transaction. Si l'une échoue (ex. collision de slug), tout est annulé —
@@ -118,7 +149,7 @@ export async function POST(request: NextRequest) {
     const { created, gitRepoPath } = await db.transaction(async (tx) => {
       const [u] = await tx
         .insert(users)
-        .values({ name: name.trim(), email: normalizedEmail, passwordHash, globalRole: role })
+        .values({ name: name.trim(), email: normalizedEmail, passwordHash, globalRole: role, mustResetPassword: true })
         .returning({
           id: users.id,
           name: users.name,
@@ -167,24 +198,33 @@ export async function POST(request: NextRequest) {
       logger.error({ err }, "[admin/users] Erreur création calendrier personnel")
     );
 
+    const activationUrl = await createPasswordResetLink(created.id, ACTIVATION_TOKEN_EXPIRY_MINUTES);
     let emailSent = false;
-    if (sendWelcomeEmail) {
-      try {
-        const appUrl = process.env.NEXTAUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-        const template = accountCreatedEmail({
-          name: created.name,
-          email: created.email,
-          password,
-          loginUrl: `${appUrl}/login`,
-        });
-        const result = await sendEmail({ to: created.email, ...template });
-        emailSent = result.success;
-      } catch {
-        emailSent = false;
-      }
+    try {
+      const template = passwordResetEmail({
+        userName: created.name,
+        resetUrl: activationUrl,
+        expiresInMinutes: ACTIVATION_TOKEN_EXPIRY_MINUTES,
+        activation: true,
+      });
+      const result = await sendEmail({ to: created.email, ...template });
+      emailSent = result.success;
+    } catch {
+      emailSent = false;
     }
 
-    return NextResponse.json({ user: created, emailSent }, { status: 201 });
+    auditSecurity("user_created", {
+      userId: user.id,
+      result: "success",
+      request,
+      details: { targetUserId: created.id, role },
+    });
+
+    // Courriel non parti (SMTP absent) : le lien est rendu une seule fois à l'admin.
+    return NextResponse.json(
+      emailSent ? { user: created, emailSent } : { user: created, emailSent, activationUrl },
+      { status: 201 },
+    );
   } catch (error) {
     logger.error({ err: error }, "[admin/users] Erreur création utilisateur");
     return NextResponse.json({ error: "Erreur serveur lors de la création" }, { status: 500 });
@@ -197,8 +237,9 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
   }
 
-  const body = await request.json();
-  const { id, globalRole, name, capabilities } = body;
+  const parsedBody = await parseJson(request, updateUserSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { id, globalRole, name, capabilities } = parsedBody.data;
 
   if (!id) {
     return NextResponse.json({ error: "ID requis" }, { status: 400 });
@@ -248,11 +289,33 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "Organisation introuvable" }, { status: 404 });
   }
   const memberIds = await getOrgMemberIds(orgId);
+  if (user.globalRole !== "super_admin" && !memberIds.includes(user.id)) {
+    return NextResponse.json({ error: "Utilisateur introuvable" }, { status: 404 });
+  }
   if (!memberIds.includes(id)) {
     return NextResponse.json({ error: "Utilisateur introuvable" }, { status: 404 });
   }
 
+  let oldRole: string | null = null;
+  if (updates.globalRole) {
+    const [before] = await db
+      .select({ globalRole: users.globalRole })
+      .from(users)
+      .where(eq(users.id, id))
+      .limit(1);
+    oldRole = before?.globalRole ?? null;
+  }
+
   await db.update(users).set(updates).where(eq(users.id, id));
+
+  if (updates.globalRole) {
+    auditSecurity("role_changed", {
+      userId: user.id,
+      result: "success",
+      request,
+      details: { targetUserId: id, oldRole, newRole: updates.globalRole },
+    });
+  }
 
   // H10 : un changement de rôle global coupe les sessions en cours de la cible.
   if (updates.globalRole) {
@@ -268,7 +331,9 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
   }
 
-  const { id } = await request.json();
+  const parsedBody = await parseJson(request, deleteUserSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { id } = parsedBody.data;
   if (!id) {
     return NextResponse.json({ error: "ID requis" }, { status: 400 });
   }
@@ -286,6 +351,9 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: "Organisation introuvable" }, { status: 404 });
   }
   const memberIds = await getOrgMemberIds(orgId);
+  if (user.globalRole !== "super_admin" && !memberIds.includes(user.id)) {
+    return NextResponse.json({ error: "Utilisateur introuvable" }, { status: 404 });
+  }
   if (!memberIds.includes(id)) {
     return NextResponse.json({ error: "Utilisateur introuvable" }, { status: 404 });
   }
@@ -347,6 +415,13 @@ export async function DELETE(request: NextRequest) {
   // H10 : le compte n'existe plus (les clés d'API partent en cascade) ; l'état
   // mémoïsé est purgé pour que sa session soit rejetée sans attendre le cache.
   clearAuthUserStateCache(id);
+
+  auditSecurity("user_deleted", {
+    userId: user.id,
+    result: "success",
+    request,
+    details: { targetUserId: id },
+  });
 
   return NextResponse.json({ success: true });
 }

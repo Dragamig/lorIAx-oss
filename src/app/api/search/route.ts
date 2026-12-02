@@ -16,6 +16,7 @@ interface RawDocumentRow {
   content_text?: string;
   contentText?: string;
   rank?: string;
+  classification?: string;
   [key: string]: unknown;
 }
 
@@ -74,6 +75,8 @@ interface SearchResultItem {
   type: string;
   /** Texte utilisé pour le reclassement. Jamais renvoyé au client. */
   rerankText: string;
+  /** Classification du document, pour le plafond du reclasseur. Jamais renvoyée au client. */
+  classification: string;
 }
 
 export async function GET(request: NextRequest) {
@@ -148,6 +151,7 @@ export async function GET(request: NextRequest) {
       excerpt: buildExcerpt(contentText ?? null, q),
       score: scoreVal,
       type: "fts",
+      classification: r.classification || "secret",
       rerankText: `${r.title}\n\n${(contentText ?? "").slice(0, 1500)}`,
     };
   }
@@ -166,7 +170,7 @@ export async function GET(request: NextRequest) {
         SELECT
           d.id, d.title, d.slug,
           s.slug AS space_slug, s.name AS space_name,
-          d.content_text, d.updated_at,
+          d.content_text, d.updated_at, d.classification,
           ts_rank(d.search_vector, plainto_tsquery('french', ${q})) AS rank
         FROM documents d
         INNER JOIN spaces s ON d.space_id = s.id
@@ -206,7 +210,7 @@ export async function GET(request: NextRequest) {
         SELECT
           d.id, d.title, d.slug,
           s.slug AS space_slug, s.name AS space_name,
-          d.content_text, d.updated_at
+          d.content_text, d.updated_at, d.classification
         FROM documents d
         INNER JOIN spaces s ON d.space_id = s.id
         WHERE ${ilikeCondition}
@@ -245,7 +249,7 @@ export async function GET(request: NextRequest) {
         SELECT
           d.id, d.title, d.slug,
           s.slug AS space_slug, s.name AS space_name,
-          d.content_text, d.updated_at
+          d.content_text, d.updated_at, d.classification
         FROM documents d
         INNER JOIN spaces s ON d.space_id = s.id
         WHERE d.title ILIKE ${pattern}
@@ -320,6 +324,7 @@ export async function GET(request: NextRequest) {
             excerpt: sr.chunkText.slice(0, 150) + "...",
             score: sr.score,
             type: "semantic",
+            classification: doc.classification,
             rerankText: sr.chunkText,
           });
         }
@@ -398,6 +403,7 @@ export async function GET(request: NextRequest) {
         excerpt: r.description?.slice(0, 120) || (r.location ? `Lieu : ${r.location}` : ""),
         score: 0.7,
         type: "calendar",
+        classification: "internal",
         rerankText: `${r.title}\n\n${r.description ?? ""} ${r.location ?? ""}`,
       });
     }
@@ -418,6 +424,7 @@ export async function GET(request: NextRequest) {
     ? completeWithFusionTail(
         await rerankCandidates(q, fusionnes.slice(0, rerankWindowSize(limit)), {
           getText: (r) => r.rerankText,
+          getClassification: (r) => r.classification,
           topN: limit,
           surface: "search",
           userId: user.id,
@@ -436,7 +443,7 @@ export async function GET(request: NextRequest) {
     : fusionnes.slice(0, limit);
 
   // rerankText est un champ interne : il ne doit jamais atteindre le client.
-  const results = classes.map(({ rerankText: _rerankText, ...reste }) => reste);
+  const results = classes.map(({ rerankText: _rerankText, classification: _classification, ...reste }) => reste);
 
   // Médias : même visibilité que la liste de la médiathèque (searchMedia passe
   // par listMedia), uniquement si le module est actif pour l'organisation.

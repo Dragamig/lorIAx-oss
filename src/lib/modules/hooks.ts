@@ -75,6 +75,8 @@ export interface EntitlementHooks {
 
 export interface LifecycleHooks {
   start(): Promise<void>;
+  /** Appelé après tout changement de composition d'une organisation (départ, retrait). Neutre : sans effet. */
+  onMembershipChanged(orgId: string): Promise<void>;
 }
 
 /** Identite de l'utilisateur de session, transmise aux outils d'aide (jamais saisie par le modele). */
@@ -116,7 +118,7 @@ export const NEUTRAL_HOOKS: ModuleHooks = {
     requireFeature: () => (handler) => handler,
     isFreePlan: async () => false,
   },
-  lifecycle: { start: async () => {} },
+  lifecycle: { start: async () => {}, onMembershipChanged: async () => {} },
   help: { tools: () => ({}), systemPromptAddendum: () => "", unansweredHint: () => "" },
   getLicenseForClient: async () => null,
 };

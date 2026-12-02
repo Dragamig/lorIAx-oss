@@ -1,6 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
 
-vi.mock("@/lib/email/templates/base-layout", () => ({ wrapInLayout: (s: string) => `<layout>${s}</layout>` }));
+vi.mock("@/lib/email/templates/base-layout", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/email/templates/base-layout")>()),
+  wrapInLayout: (s: string) => `<layout>${s}</layout>`,
+}));
 
 import { orgInvitationEmail } from "@/lib/email/templates/org-invitation";
 

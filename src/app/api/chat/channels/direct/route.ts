@@ -1,3 +1,5 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { chatChannels, chatChannelMembers } from "@/lib/db/schema-chat";
@@ -6,18 +8,15 @@ import { getSessionUser } from "@/lib/auth/get-user";
 import { getRequestOrgId } from "@/lib/org/get-request-org";
 import { getOrgMemberIds } from "@/lib/org/org-members";
 
+const directSchema = z.object({ targetUserId: z.string().min(1).max(100) }).strict();
+
 export async function POST(req: NextRequest) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
 
-  let body: { targetUserId?: string };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Corps de requête invalide" }, { status: 400 });
-  }
-
-  const { targetUserId } = body;
+  const parsed = await parseJson(req, directSchema);
+  if (!parsed.ok) return parsed.response;
+  const { targetUserId } = parsed.data;
   if (!targetUserId || typeof targetUserId !== "string") {
     return NextResponse.json({ error: "targetUserId requis" }, { status: 400 });
   }

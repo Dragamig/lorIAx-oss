@@ -6,6 +6,10 @@ import {
   requireBootstrapToken,
 } from "@/lib/setup/bootstrap-token";
 import { guardSetupNotCompleted } from "@/lib/setup/guards";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
+
+const authorizeSchema = z.object({ token: z.string().max(512).optional() }).strict();
 
 /**
  * Échange du jeton d'amorçage contre un cookie de session d'installation
@@ -23,13 +27,9 @@ import { guardSetupNotCompleted } from "@/lib/setup/guards";
  */
 export async function POST(request: NextRequest) {
   let candidate = "";
-  try {
-    const body = await request.json();
-    const value = (body as { token?: unknown })?.token;
-    if (typeof value === "string") candidate = value.trim();
-  } catch {
-    candidate = "";
-  }
+  const parsedBody = await parseJson(request, authorizeSchema, { maxBytes: 4096 });
+  if (!parsedBody.ok) return parsedBody.response;
+  candidate = parsedBody.data.token?.trim() ?? "";
 
   const refused = await requireBootstrapToken(request, { candidate });
   if (refused) return refused;

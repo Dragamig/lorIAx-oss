@@ -5,6 +5,7 @@ import { eq, and } from "drizzle-orm";
 import { verifyWsToken } from "@/lib/collab/auth-ws";
 import logger from "@/lib/logger";
 import { notifyChannelMembers } from "./chat-notifications";
+import { canAccessChannel, registerChatEvictor } from "./channel-access";
 
 interface AuthedWs extends WebSocket {
   _userId?: string;
@@ -24,6 +25,26 @@ export class ChatServer {
   private channels = new Map<string, Set<AuthedWs>>();
   private userSockets = new Map<string, AuthedWs>();
   private memberCache = new Map<string, { value: boolean; expiry: number }>();
+
+  constructor() {
+    registerChatEvictor((userId, channelIds) => this.evictUser(userId, channelIds));
+  }
+
+  /** Retire un utilisateur des rooms données (leave) et invalide son cache d'appartenance. */
+  evictUser(userId: string, channelIds: string[]): void {
+    for (const channelId of channelIds) {
+      const sockets = this.channels.get(channelId);
+      if (sockets) {
+        sockets.forEach((s) => {
+          if (s._userId === userId) sockets.delete(s);
+        });
+        if (sockets.size === 0) this.channels.delete(channelId);
+      }
+      this.memberCache.forEach((_v, key) => {
+        if (key.endsWith(`:${channelId}:${userId}`)) this.memberCache.delete(key);
+      });
+    }
+  }
 
   handleConnection(ws: AuthedWs): void {
     const authTimeout = setTimeout(() => {
@@ -87,12 +108,14 @@ export class ChatServer {
           eq(chatChannels.organizationId, user.orgId)
         )
       )
-      .then((rows) => {
-        rows.forEach(({ channelId }) => {
+      .then(async (rows) => {
+        for (const { channelId } of rows) {
+          // Appartenance réelle (équipe, espace, organisation), pas la seule ligne de canal
+          if (!(await canAccessChannel(user.id, channelId, user.orgId ?? undefined))) continue;
           if (!this.channels.has(channelId)) this.channels.set(channelId, new Set());
           this.channels.get(channelId)!.add(ws);
           this.memberCache.set(`${user.orgId}:${channelId}:${user.id}`, { value: true, expiry: Date.now() + 60_000 });
-        });
+        }
       })
       .catch((err) => logger.error({ err }, "[chat-server] Erreur préchargement canaux"));
     ws.send(JSON.stringify({ type: "auth_ok", userId: user.id }));
@@ -198,20 +221,7 @@ export class ChatServer {
     const cached = this.memberCache.get(key);
     if (cached && cached.expiry > Date.now()) return cached.value;
 
-    const [row] = await db
-      .select({ userId: chatChannelMembers.userId })
-      .from(chatChannelMembers)
-      .innerJoin(chatChannels, eq(chatChannels.id, chatChannelMembers.channelId))
-      .where(
-        and(
-          eq(chatChannelMembers.channelId, channelId),
-          eq(chatChannelMembers.userId, userId),
-          eq(chatChannels.organizationId, orgId)
-        )
-      )
-      .limit(1);
-
-    const value = !!row;
+    const value = await canAccessChannel(userId, channelId, orgId);
     this.memberCache.set(key, { value, expiry: Date.now() + 60_000 });
 
     if (value) {

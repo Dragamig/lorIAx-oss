@@ -2,6 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { validateExternalUrl } from "@/lib/security/url-validator";
 import { safeExternalFetch, OutboundRequestError } from "@/lib/security/outbound-fetch";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
+
+const dataProxySchema = z
+  .object({
+    type: z.string().min(1).max(32),
+    url: z.string().min(1).max(2048),
+    jsonPath: z.string().max(512).nullish(),
+    gid: z.union([z.string().max(64), z.number()]).nullish(),
+  })
+  .strict();
 
 // Borne de taille raisonnable pour une réponse proxifiée (10 Mo).
 const MAX_PROXY_BYTES = 10 * 1024 * 1024;
@@ -23,17 +34,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
   }
 
-  let body;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: 'JSON invalide' }, { status: 400 });
-  }
-  const { type, url, jsonPath, gid } = body;
-
-  if (!url || !type) {
-    return NextResponse.json({ error: "URL et type requis" }, { status: 400 });
-  }
+  const parsedBody = await parseJson(req, dataProxySchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { type, url, jsonPath, gid } = parsedBody.data;
 
   // Validation URL + protection SSRF
   const urlError = validateExternalUrl(url);
@@ -91,7 +94,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "URL Google Sheets invalide" }, { status: 400 });
       }
       const sheetId = match[1];
-      const sheetGid = gid || "0";
+      const sheetGid = encodeURIComponent(String(gid || "0"));
 
       const csvUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${sheetGid}`;
       const res = await safeExternalFetch(csvUrl, {

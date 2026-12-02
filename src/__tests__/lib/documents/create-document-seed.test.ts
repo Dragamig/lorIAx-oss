@@ -16,6 +16,7 @@ vi.mock("@/lib/logger", () => {
 });
 vi.mock("@/lib/db", () => ({
   db: {
+    transaction: async function (this: unknown, cb: (tx: unknown) => unknown) { return cb((await import("@/lib/db")).db); },
     select: () => ({
       from: () => ({
         where: () => ({

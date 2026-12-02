@@ -3,10 +3,16 @@ import { Building2, DoorOpen, BarChart3, ArrowRight, Palette } from "lucide-reac
 import { isMeetingRoomsEnabled } from "@/lib/meeting-rooms/feature-flag";
 import { getModuleScopeOrgId } from "@/lib/modules/org-context";
 import { getTranslations } from "next-intl/server";
+import { getSessionUser } from "@/lib/auth/get-user";
+import { getLeaveSectionSlug } from "@/lib/org/leave-section-slug";
+import { LeaveOrganizationSection } from "@/components/organisation/leave-organization-section";
 
 export default async function OrganisationPage() {
   const meetingRoomsEnabled = await isMeetingRoomsEnabled(await getModuleScopeOrgId());
   const t = await getTranslations("organisation");
+  const user = await getSessionUser();
+  const orgId = user ? await getModuleScopeOrgId() : null;
+  const leaveSlug = await getLeaveSectionSlug(user?.id ?? null, orgId);
 
   return (
     <div className="space-y-6 max-w-4xl">
@@ -52,6 +58,8 @@ export default async function OrganisationPage() {
           </div>
         )}
       </div>
+
+      {leaveSlug && <LeaveOrganizationSection slug={leaveSlug} />}
     </div>
   );
 }

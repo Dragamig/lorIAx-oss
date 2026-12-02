@@ -10,6 +10,20 @@ import { logAIUsage } from "@/lib/ai/usage-logger";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { hasGlobalRole } from "@/lib/auth/rbac";
 import { resolveProviderScope } from "../providers/scope";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
+
+const playgroundSchema = z
+  .object({
+    providerId: z.string().uuid(),
+    model: z.string().min(1).max(255),
+    systemPrompt: z.string().max(100_000).nullish(),
+    userPrompt: z.string().min(1).max(100_000),
+    temperature: z.number().min(0).max(2).optional(),
+    maxTokens: z.number().int().min(1).max(200_000).optional(),
+    topP: z.number().min(0).max(1).optional(),
+  })
+  .strict();
 
 /**
  * Bac à sable d'inférence (audit AZ-06, lot 6).
@@ -31,7 +45,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Non autorisé" }, { status: 403 });
   }
 
-  const body = await request.json();
+  const parsed = await parseJson(request, playgroundSchema);
+  if (!parsed.ok) return parsed.response;
   const {
     providerId,
     model,
@@ -40,7 +55,7 @@ export async function POST(request: NextRequest) {
     temperature = 0.7,
     maxTokens = 2048,
     topP = 1,
-  } = body;
+  } = parsed.data;
 
   if (!providerId || !model || !userPrompt) {
     return NextResponse.json(

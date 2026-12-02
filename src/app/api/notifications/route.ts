@@ -1,3 +1,5 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import {
@@ -192,6 +194,10 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({ notifications: sanitized, unreadCount });
 }
 
+const markReadSchema = z
+  .object({ notificationId: z.string().uuid().optional(), markAllRead: z.boolean().optional() })
+  .strict();
+
 // PATCH — Marquer lu (un ou tous)
 export async function PATCH(request: NextRequest) {
   const user = await getSessionUser();
@@ -199,13 +205,9 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
   }
 
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
-  const { notificationId, markAllRead } = body;
+  const parsedBody = await parseJson(request, markReadSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { notificationId, markAllRead } = parsedBody.data;
 
   if (markAllRead) {
     await db

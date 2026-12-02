@@ -1,13 +1,14 @@
 "use client";
 
 import { Link } from "@/i18n/routing";
-import { signOut } from "next-auth/react";
+import { signOutAndClearClientData, hasUnsyncedWork } from "@/lib/offline/clear-client-data";
+import { toast } from "sonner";
 import { purgeMailDrafts } from "@/components/mailing/use-compose-draft";
 import { Settings, LogOut, Moon, Sun, Users, MessageSquare, GraduationCap, Award } from "lucide-react";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { NotificationsDropdown } from "@/components/notifications/notifications-dropdown";
 import { useTour } from "@/components/onboarding/tour-context";
-import { HelpAssistant } from "@/components/help/help-assistant";
+import { CinderButton } from "@/components/cinder/cinder-button";
 import { PresenceBadge } from "@/components/ui/presence-badge";
 import { useMyStatus } from "@/hooks/use-my-status";
 import { useTheme } from "@/contexts/theme-context";
@@ -110,9 +111,21 @@ export function SidebarFooter({ user }: SidebarFooterProps) {
             <DropdownMenuSeparator />
             <DropdownMenuItem
               className="text-destructive focus:text-destructive"
-              onClick={() => {
-                purgeMailDrafts();
-                void signOut({ callbackUrl: "/login" });
+              onClick={async () => {
+                const doSignOut = () => {
+                  purgeMailDrafts();
+                  void signOutAndClearClientData({ callbackUrl: "/login" });
+                };
+                // Une purge supprime les modifications locales non synchronisées.
+                if (await hasUnsyncedWork()) {
+                  toast.warning("Des modifications ne sont pas encore synchronisées", {
+                    description: "Se déconnecter les supprime de cet appareil.",
+                    duration: 15000,
+                    action: { label: "Se déconnecter quand même", onClick: doSignOut },
+                  });
+                  return;
+                }
+                doSignOut();
               }}
             >
               <LogOut className="h-4 w-4" />
@@ -134,7 +147,7 @@ export function SidebarFooter({ user }: SidebarFooterProps) {
             </span>
           )}
         </button>
-        <HelpAssistant />
+        <CinderButton />
         <NotificationsDropdown />
       </div>
       <AiCredit className="mt-2 px-1.5 leading-tight" />

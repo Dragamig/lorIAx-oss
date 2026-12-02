@@ -21,7 +21,7 @@ import { NextRequest } from "next/server";
 const DOCUMENT = "doc-1";
 const ESPACE = "space-1";
 const ORG = "org-acme";
-const PARTAGE = "share-1";
+const PARTAGE = "22222222-2222-4222-8222-222222222222";
 
 const h = vi.hoisted(() => ({
   /** Lignes rendues par les `select` successifs : document, puis espace. */
@@ -119,5 +119,19 @@ describe("share.revoked : même charge utile, même espace", () => {
     expect(res.status).toBe(200);
     expect(mockDispatch.mock.calls.at(-1)![0]).toBe("share.revoked");
     expect(derniereCharge()).toHaveProperty("spaceId", ESPACE);
+  });
+});
+
+describe("schéma strict du corps de révocation (ASVS V2.2.1)", () => {
+  it("DELETE refuse un champ inconnu et un shareId non UUID", async () => {
+    const mk = (body: unknown) =>
+      new NextRequest("http://acme.test/api/documents/doc-1/share", {
+        method: "DELETE",
+        body: JSON.stringify(body),
+        headers: { "content-type": "application/json" },
+      });
+    const ctx = { params: Promise.resolve({ id: DOCUMENT }) };
+    expect((await DELETE(mk({ shareId: "x" }), ctx)).status).toBe(400);
+    expect((await DELETE(mk({ shareId: PARTAGE, revokedAt: null }), ctx)).status).toBe(400);
   });
 });

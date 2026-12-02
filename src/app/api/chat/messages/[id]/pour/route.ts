@@ -1,3 +1,5 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { chatMessages, chatChannelMembers } from "@/lib/db/schema-chat";
@@ -5,6 +7,8 @@ import { documents } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { checkDocumentViewAccess, checkDocumentEditAccess } from "@/lib/auth/check-access";
+
+const pourSchema = z.object({ documentId: z.string().uuid() }).strict();
 
 export async function POST(
   req: NextRequest,
@@ -15,13 +19,9 @@ export async function POST(
 
   const { id } = await params;
 
-  let documentId: string | undefined;
-  try {
-    const body = await req.json();
-    documentId = body.documentId;
-  } catch {
-    return NextResponse.json({ error: "Corps JSON invalide" }, { status: 400 });
-  }
+  const parsedBody = await parseJson(req, pourSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { documentId } = parsedBody.data;
   if (!documentId) return NextResponse.json({ error: "documentId requis" }, { status: 400 });
 
   // Charger le message

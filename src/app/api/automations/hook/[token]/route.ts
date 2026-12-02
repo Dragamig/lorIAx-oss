@@ -1,3 +1,4 @@
+import { readBodyBounded } from "@/lib/api/parse-json";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { userDatabaseAutomations } from "@/lib/db/schema";
@@ -137,28 +138,4 @@ export async function POST(request: Request, { params }: RouteParams) {
     return NextResponse.json({ status: "skipped" }, { status: 429 });
   }
   return NextResponse.json({ status: "success" });
-}
-
-/**
- * Lit le corps de la requête en le bornant à `maxBytes`. Retourne `null` si le
- * corps dépasse la limite (le contenu au-delà n'est jamais parsé/évalué).
- */
-async function readBodyBounded(request: Request, maxBytes: number): Promise<string | null> {
-  if (!request.body) return "";
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value) {
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => {});
-        return null;
-      }
-      chunks.push(value);
-    }
-  }
-  return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString("utf-8");
 }

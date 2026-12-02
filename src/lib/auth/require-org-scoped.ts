@@ -15,6 +15,7 @@ import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { eq } from "drizzle-orm";
 import { spaces, userDatabases } from "@/lib/db/schema";
+import { auditSecurity } from "@/lib/audit/security-events";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { getSpacePermission } from "@/lib/auth/check-access";
 import { canCrossOrgBoundary } from "@/lib/auth/rbac";
@@ -35,6 +36,22 @@ export class OrgScopeError extends Error {
   ) {
     super(reason);
   }
+}
+
+/** Journalise un refus du garde (401/403/404) puis rend l'erreur à lever. */
+function deny(
+  response: NextResponse,
+  reason: OrgScopeError["reason"],
+  userId: string | null,
+  req?: NextRequest
+): OrgScopeError {
+  auditSecurity("access_denied", {
+    userId,
+    result: "denied",
+    request: req,
+    details: { guard: "requireOrgScoped", reason, status: response.status, path: req?.nextUrl?.pathname },
+  });
+  return new OrgScopeError(response, reason);
 }
 
 export interface OrgScopedContext {
@@ -178,10 +195,10 @@ export async function requireOrgScoped(
   // `identity` : session et organisation déjà résolues par l'appelant (ex. outils du chat exécutés pendant
   // le streaming, où cookies et en-têtes de la requête ne sont plus lisibles). Aucune relecture de session.
   const user = identity?.user ?? (await getSessionUser());
-  if (!user) throw new OrgScopeError(unauthenticated(), "unauthenticated");
+  if (!user) throw deny(unauthenticated(), "unauthenticated", null, req);
 
   const org = identity ? { orgId: identity.orgId, orgSlug: "" } : await resolveCurrentOrg(user, req);
-  if (!org) throw new OrgScopeError(notFound(), "no-org");
+  if (!org) throw deny(notFound(), "no-org", user.id, req);
 
   if (!options.resource) {
     return { user, orgId: org.orgId, orgSlug: org.orgSlug };
@@ -197,7 +214,7 @@ export async function requireOrgScoped(
       .where(eq(spaces.id, options.resource.id))
       .limit(1);
     if (!s || s.organizationId !== org.orgId) {
-      throw new OrgScopeError(notFound(), "resource-not-found");
+      throw deny(notFound(), "resource-not-found", user.id, req);
     }
     spaceId = s.id;
   } else if (options.resource.type === "database") {
@@ -209,12 +226,12 @@ export async function requireOrgScoped(
       .where(eq(userDatabases.id, options.resource.id))
       .limit(1);
     if (!row || row.organizationId !== org.orgId) {
-      throw new OrgScopeError(notFound(), "resource-not-found");
+      throw deny(notFound(), "resource-not-found", user.id, req);
     }
     spaceId = row.spaceId;
   }
 
-  if (!spaceId) throw new OrgScopeError(notFound(), "resource-not-found");
+  if (!spaceId) throw deny(notFound(), "resource-not-found", user.id, req);
 
   // Vérifier la permission sur le space
   const permission = await getSpacePermission(user.id, spaceId);
@@ -224,7 +241,7 @@ export async function requireOrgScoped(
   const required: PermissionLevel = options.minPermission ?? "viewer";
   if (!hasMinPermission(permission, required)) {
     // Permission mismatch dans une org dont on est membre = vrai 403
-    throw new OrgScopeError(permissionDenied(), "permission-denied");
+    throw deny(permissionDenied(), "permission-denied", user.id, req);
   }
 
   return {

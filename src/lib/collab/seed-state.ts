@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { documentCollabStates } from "@/lib/db/schema";
+import { contentJsonToYjsState } from "@/lib/editor/json-to-yjs";
 import { templateContentToYjsState } from "@/lib/editor/template-to-yjs";
 import logger from "@/lib/logger";
 
@@ -21,6 +22,27 @@ export async function seedCollabState(
     return;
   }
   await db
+    .insert(documentCollabStates)
+    .values({
+      documentId,
+      yjsState: Buffer.from(state).toString("base64"),
+      updatedAt: new Date(),
+    })
+    .onConflictDoNothing();
+}
+
+/**
+ * Sème l'état Yjs depuis un JSON Tiptap validé. Contrairement au chemin
+ * markdown, lève en cas d'échec : l'appelant annule la création, sinon le
+ * document s'ouvrirait vide et le markdown écraserait le contenu.
+ */
+export async function seedCollabStateFromJson(
+  documentId: string,
+  json: Record<string, unknown>,
+  executor: Pick<typeof db, "insert"> = db,
+): Promise<void> {
+  const state = contentJsonToYjsState(json);
+  await executor
     .insert(documentCollabStates)
     .values({
       documentId,

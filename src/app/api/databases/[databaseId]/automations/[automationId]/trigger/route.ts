@@ -1,3 +1,5 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { userDatabaseAutomations, userDatabaseRows } from "@/lib/db/schema";
@@ -16,12 +18,21 @@ type RouteParams = { params: Promise<{ databaseId: string; automationId: string 
  * de la base peut donc cliquer le bouton. Le débordement est borné par les
  * quotas de `executeAutomation` (1/min par automation, 100/h par org).
  */
+const triggerSchema = z.object({ rowId: z.string().uuid().optional() }).strict();
+
 export async function POST(request: Request, { params }: RouteParams) {
   const { databaseId, automationId } = await params;
 
   // Test optionnel sur un enregistrement précis : charge ses cellules pour que
   // les conditions et {{cells.*}} soient évaluées sur de vraies données.
-  const body = (await request.json().catch(() => ({}))) as { rowId?: string };
+  // Corps facultatif : absent, il équivaut à `{}`.
+  const rawText = await request.clone().text().catch(() => "");
+  let body: { rowId?: string } = {};
+  if (rawText.trim().length > 0) {
+    const parsedBody = await parseJson(request, triggerSchema);
+    if (!parsedBody.ok) return parsedBody.response;
+    body = parsedBody.data;
+  }
 
   try {
     await requireOrgScoped({

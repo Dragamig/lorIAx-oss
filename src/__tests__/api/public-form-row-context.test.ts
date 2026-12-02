@@ -80,3 +80,29 @@ describe("formulaire public : contexte d'historique", () => {
     expect(log.indexOf("dispatch:row_created")).toBeGreaterThan(log.indexOf("tx:end"));
   });
 });
+
+describe("formulaire public : schéma strict du corps (ASVS V2.2.1)", () => {
+  const post = (body: string) =>
+    POST(
+      new NextRequest("http://localhost/api/public/views/x/submit", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+      }),
+      { params: Promise.resolve({ token }) }
+    );
+
+  beforeEach(() => {
+    log.length = 0;
+  });
+
+  it("refuse un champ inconnu sans rien écrire", async () => {
+    const res = await post(JSON.stringify({ cells: {}, databaseId: "autre" }));
+    expect(res.status).toBe(400);
+    expect(log).not.toContain("insert");
+  });
+  it("refuse cells de type faux et un JSON invalide", async () => {
+    expect((await post(JSON.stringify({ cells: "x" }))).status).toBe(400);
+    expect((await post("{")).status).toBe(400);
+  });
+});

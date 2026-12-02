@@ -1,3 +1,6 @@
+import { validateNewPassword } from "@/lib/auth/password-policy";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 // src/app/api/setup/users/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
@@ -12,13 +15,26 @@ import { guardSetupRoute } from "@/lib/setup/guards";
 import logger from "@/lib/logger";
 import { getDefaultOrgId } from "@/lib/org/get-org-id";
 
-interface UserPayload {
-  name: string;
-  email: string;
-  role: string;
-  password: string;
-  team?: string;
-}
+// Les contrôles métier (email, mot de passe, rôle) restent détaillés ligne par ligne
+// plus bas ; le schéma borne les types et refuse les champs inconnus.
+const usersSchema = z
+  .object({
+    users: z
+      .array(
+        z
+          .object({
+            name: z.string().max(200),
+            email: z.string().max(320),
+            role: z.string().max(32).optional(),
+            password: z.string().max(1024),
+            team: z.string().max(200).optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(1000),
+  })
+  .strict();
 
 const VALID_ROLES = ["super_admin", "admin", "editor", "viewer"];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -28,15 +44,9 @@ export async function POST(request: NextRequest) {
   if (blocked) return blocked;
 
   try {
-    const body = await request.json();
-    const { users: userList } = body as { users: UserPayload[] };
-
-    if (!Array.isArray(userList) || userList.length === 0) {
-      return NextResponse.json(
-        { error: "La liste des utilisateurs est vide" },
-        { status: 400 }
-      );
-    }
+    const parsedBody = await parseJson(request, usersSchema, { maxBytes: 5_000_000 });
+    if (!parsedBody.ok) return parsedBody.response;
+    const { users: userList } = parsedBody.data;
 
     // Validate all users before creating any
     const errors: string[] = [];
@@ -54,6 +64,8 @@ export async function POST(request: NextRequest) {
       }
       if (!u.password || u.password.length < 12) {
         errors.push(`Utilisateur ${line} : mot de passe trop court (12 car. min.)`);
+      } else if (!validateNewPassword(u.password).ok) {
+        errors.push(`Utilisateur ${line} : mot de passe trop courant`);
       }
       if (u.role && !VALID_ROLES.includes(u.role)) {
         errors.push(`Utilisateur ${line} : rôle invalide « ${u.role} »`);

@@ -4,6 +4,7 @@ import { calendarExternalFeeds } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { z } from "zod";
+import { parseJson } from "@/lib/api/parse-json";
 
 export async function GET() {
   const user = await getSessionUser();
@@ -58,8 +59,9 @@ export async function DELETE(request: Request) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
 
-  const { id } = await request.json();
-  if (!id) return NextResponse.json({ error: "id requis" }, { status: 400 });
+  const parsed = await parseJson(request, z.object({ id: z.string().uuid() }).strict());
+  if (!parsed.ok) return parsed.response;
+  const { id } = parsed.data;
 
   // Cloisonnement (AZ-20) : l'appartenance fait partie de la clause `where` de
   // la suppression elle-même, jamais d'un test préalable. Aucune fenêtre entre

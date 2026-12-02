@@ -4,6 +4,28 @@ import { hasGlobalRole } from "@/lib/auth/rbac";
 import { db } from "@/lib/db";
 import { aiQuotas } from "@/lib/db/schema-ai";
 import { eq } from "drizzle-orm";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
+
+const quotaNumber = z.number().int().min(0).nullish();
+const createQuotaSchema = z
+  .object({
+    scope: z.enum(["org", "team", "user"]),
+    scopeId: z.string().uuid().nullish(),
+    period: z.enum(["daily", "monthly"]).nullish(),
+    maxTokens: quotaNumber,
+    maxRequests: quotaNumber,
+  })
+  .strict();
+const patchQuotaSchema = z
+  .object({
+    id: z.string().uuid(),
+    maxTokens: quotaNumber,
+    maxRequests: quotaNumber,
+    period: z.enum(["daily", "monthly"]).optional(),
+  })
+  .strict();
+const deleteQuotaSchema = z.object({ id: z.string().uuid() }).strict();
 
 export async function GET() {
   const user = await getSessionUser();
@@ -30,8 +52,9 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const body = await request.json();
-    const { scope, scopeId, period, maxTokens, maxRequests } = body;
+    const parsed = await parseJson(request, createQuotaSchema);
+    if (!parsed.ok) return parsed.response;
+    const { scope, scopeId, period, maxTokens, maxRequests } = parsed.data;
 
     if (!scope || !["org", "team", "user"].includes(scope)) {
       return NextResponse.json({ error: "Scope invalide" }, { status: 400 });
@@ -72,8 +95,9 @@ export async function PATCH(request: NextRequest) {
   }
 
   try {
-    const body = await request.json();
-    const { id, maxTokens, maxRequests, period } = body;
+    const parsed = await parseJson(request, patchQuotaSchema);
+    if (!parsed.ok) return parsed.response;
+    const { id, maxTokens, maxRequests, period } = parsed.data;
 
     if (!id) {
       return NextResponse.json({ error: "ID requis" }, { status: 400 });
@@ -114,8 +138,9 @@ export async function DELETE(request: NextRequest) {
   }
 
   try {
-    const body = await request.json();
-    const { id } = body;
+    const parsed = await parseJson(request, deleteQuotaSchema);
+    if (!parsed.ok) return parsed.response;
+    const { id } = parsed.data;
 
     if (!id) {
       return NextResponse.json({ error: "ID requis" }, { status: 400 });

@@ -1,13 +1,18 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import { generateText } from "ai";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { checkDocumentViewAccess } from "@/lib/auth/check-access";
 import { getLanguageModelForUsageInOrg, isAnyAIProviderConfigured } from "@/lib/ai/provider-resolver";
+import { isClassificationAllowed, CLASSIFICATION_REFUSAL_MESSAGE } from "@/lib/ai/classification-policy";
 import { getRequestOrgId } from "@/lib/org/get-request-org";
 import { db } from "@/lib/db";
 import { documents, spaces } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { readDocument } from "@/lib/storage/filesystem";
+
+const summarizeSchema = z.object({ documentId: z.string().uuid() }).strict();
 
 export async function POST(request: NextRequest) {
   const user = await getSessionUser();
@@ -22,11 +27,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { documentId } = await request.json();
-
-  if (!documentId) {
-    return NextResponse.json({ error: "documentId requis" }, { status: 400 });
-  }
+  const parsedBody = await parseJson(request, summarizeSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { documentId } = parsedBody.data;
 
   const [doc] = await db
     .select()
@@ -67,10 +70,15 @@ export async function POST(request: NextRequest) {
   // Cloisonnement AZ-06 (lot 6) : le fournisseur est choisi dans la portée de
   // la requête. Le document résumé appartient déjà à cette organisation, son
   // accès venant d'être vérifié par `checkDocumentViewAccess`.
-  const { languageModel } = await getLanguageModelForUsageInOrg(
+  const { languageModel, locality } = await getLanguageModelForUsageInOrg(
     "summary_doc",
     await getRequestOrgId(user)
   );
+
+  // V14.2.3 : pas d'envoi d'un document au-dessus du plafond du fournisseur.
+  if (!isClassificationAllowed(doc.classification, locality)) {
+    return NextResponse.json({ error: CLASSIFICATION_REFUSAL_MESSAGE }, { status: 403 });
+  }
 
   const { text } = await generateText({
     model: languageModel,

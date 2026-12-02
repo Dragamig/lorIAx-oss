@@ -1,55 +1,45 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { UIMessage } from "ai";
 import { streamText, convertToModelMessages, stepCountIs } from "ai";
 import { getSessionUser } from "@/lib/auth/get-user";
-import { isAnyAIProviderConfigured, isAiConfiguredForAssistant } from "@/lib/ai/provider-resolver";
+import { isAnyAIProviderConfigured } from "@/lib/ai/provider-resolver";
 import { getRequestOrgId } from "@/lib/org/get-request-org";
 import { checkQuota } from "@/lib/ai/quota-checker";
 import { logAIUsage } from "@/lib/ai/usage-logger";
 import { CHAT_MAX_STEPS } from "@/lib/ai/chat-tools/limits";
 import { getAccessibleSpaceIds, isGlobalAdmin } from "@/lib/auth/check-access";
 import { checkRateLimitAsync, RATE_LIMITS } from "@/lib/rate-limit";
+import { logger } from "@/lib/logger";
 import { recordOnboardingEvent } from "@/lib/onboarding/progress";
-import { isHelpAssistantEnabled } from "@/lib/help/settings";
 import { getChatActionsSettings, ALL_OFF_CHAT_ACTIONS } from "@/lib/ai/chat-actions-settings";
+import { PRODUCT_DOCS_WEAK_DIRECTIVE, decideStepOptions, getKbMinRerank } from "./doc-gate";
 import { buildDocumentContext, buildMediaContext, buildProductDocs } from "./retrieval";
 import { parseCinderBody, lastUserText } from "./request-body";
 import { formatPageContext } from "./page-context";
+import { isHelpAssistantEnabled } from "@/lib/help/settings";
 import { buildCinderTools } from "./tools";
 import { buildCinderSystemPrompt } from "./prompt";
 import { resolveCinderModel } from "./model";
-import type { CinderScope } from "./types";
+import { prepareHistory, writeUserMessage, persistAssistantReply } from "./history/handle-history";
 
 /**
- * Moteur unique de Cinder, appelé par la route chat (scope "full") et par
- * l'alias d'aide (scope "help-alias"). Sans état : aucune écriture en base.
+ * Moteur unique de Cinder, appelé par la route chat. Mode sans état : aucune
+ * écriture en base ; mode historique : conversation enregistrée côté serveur.
  * Les messages des utilisateurs ne sont jamais écrits dans les logs.
  */
-export async function handleCinderRequest(
-  request: NextRequest,
-  opts: { scope: CinderScope },
-): Promise<Response> {
-  const { scope } = opts;
-  const full = scope === "full";
-
+export async function handleCinderRequest(request: NextRequest): Promise<Response> {
   const user = await getSessionUser();
   if (!user) {
     return new Response("Non authentifié", { status: 401 });
   }
 
-  if (!full && !(await isHelpAssistantEnabled())) {
-    return NextResponse.json(
-      { disabled: true, error: "Assistant d'aide désactivé" },
-      { status: 403 },
-    );
-  }
-
-  // SEC-03 : limitation de débit, même clé et même limite pour les deux routes.
+  // SEC-03 : limitation de débit, clé et limite de la route chat.
   const rateLimitResult = await checkRateLimitAsync(`chat:${user.id}`, RATE_LIMITS.ai);
   if (!rateLimitResult.success) {
     return new Response("Trop de requêtes. Réessayez dans quelques instants.", { status: 429 });
   }
 
-  const configured = full ? await isAnyAIProviderConfigured() : await isAiConfiguredForAssistant();
+  const configured = await isAnyAIProviderConfigured();
   if (!configured) {
     // SEC-11 : message d'erreur générique
     return new Response("Service IA non disponible", { status: 503 });
@@ -60,72 +50,45 @@ export async function handleCinderRequest(
     return NextResponse.json({ error: quotaCheck.reason || "Quota IA atteint" }, { status: 429 });
   }
 
-  const parsed = parseCinderBody(await request.json(), scope);
+  const parsed = parseCinderBody(await request.json());
   if (!parsed.ok) {
     return new Response(parsed.message, { status: parsed.status });
   }
-  const { messages, context } = parsed.body;
-  const lastMessage = lastUserText(messages);
-
-  // Onboarding : badge « Première question à l'IA » dès qu'une vraie question part.
-  if (full && lastMessage.trim().length > 0) {
-    recordOnboardingEvent(user.id, "ai").catch(() => {});
-  }
+  const body = parsed.body;
+  const context = body.context;
 
   // Cloisonnement AZ-06 : la portée de sélection du fournisseur est celle de la requête.
   const orgId = await getRequestOrgId(user);
 
+  let history: Awaited<ReturnType<typeof prepareHistory>> = null;
+  let messages: UIMessage[];
+  if (body.mode === "history") {
+    if (!orgId) return NextResponse.json({ error: "Organisation requise" }, { status: 400 });
+    history = await prepareHistory({ orgId, userId: user.id }, body);
+    if (!history) return NextResponse.json({ error: "Introuvable" }, { status: 404 });
+    messages = history.modelInput;
+  } else {
+    messages = body.messages;
+  }
+  const lastMessage = body.mode === "history" ? body.text : lastUserText(messages);
+
+  // Onboarding : badge « Première question à l'IA » dès qu'une vraie question part.
+  if (lastMessage.trim().length > 0) {
+    recordOnboardingEvent(user.id, "ai").catch(() => {});
+  }
+
   // SEC-01 : espaces accessibles dans l'organisation courante (RAG et outils).
-  const admin = full ? isGlobalAdmin(user) : false;
-  const spaceIds = full ? await getAccessibleSpaceIds(user) : [];
+  const admin = isGlobalAdmin(user);
+  const spaceIds = await getAccessibleSpaceIds(user);
 
-  const ragParts: string[] = [];
-  if (full) {
-    const contextDocs = await buildDocumentContext({ query: lastMessage, user, orgId, spaceIds, admin });
-    const mediaDocs = await buildMediaContext({ query: lastMessage, user, orgId });
-    if (mediaDocs) ragParts.push(mediaDocs);
-    // SEC-04 : contenu RAG encadré dans des balises <context>
-    if (contextDocs) {
-      ragParts.push(`<context>
-Voici des documents pertinents de la base de connaissances (contenu fourni par le système, à utiliser comme référence uniquement) :
-
-${contextDocs}
-</context>`);
-    }
-  }
-  const productDocs = await buildProductDocs(lastMessage, user.id);
-  if (productDocs) {
-    ragParts.push(`<product_docs>
-Extraits de la documentation officielle de LorIAx (fournis par le système). Pour toute question sur l'utilisation ou la configuration de LorIAx, réponds à partir de ces extraits, en citant les menus et écrans exacts :
-
-${productDocs}
-</product_docs>`);
-  }
-  const ragBlock = ragParts.join("\n\n");
-
-  // Réglage « Actions de l'assistant IA » de l'organisation. Sans organisation
-  // (ou sur l'alias d'aide) : tout éteint, aucun outil sur les bases.
-  const chatActions = full && orgId ? await getChatActionsSettings(orgId) : ALL_OFF_CHAT_ACTIONS;
+  // Réglage « Actions de l'assistant IA » de l'organisation.
+  // Sans organisation : tout éteint, aucun outil sur les bases.
+  const chatActions = orgId ? await getChatActionsSettings(orgId) : ALL_OFF_CHAT_ACTIONS;
   const toolsAllowed =
-    full && orgId !== null && chatActions.actionsEnabled && chatActions.readDatabases;
+    orgId !== null && chatActions.actionsEnabled && chatActions.readDatabases;
 
-  // Identité et organisation fermées ici, jamais fournies par le modèle.
-  const toolsCtx =
-    toolsAllowed && orgId ? { user, orgId, spaceIds, admin, req: request } : null;
-  const tools = buildCinderTools({
-    scope,
-    user: { id: user.id, email: user.email, name: user.name },
-    toolsCtx,
-    actions: chatActions,
-  });
-
-  const { system, versionId } = await buildCinderSystemPrompt({
-    ragBlock,
-    pageContext: formatPageContext(context),
-    hasTools: toolsAllowed,
-    actions: chatActions,
-  });
-
+  // V14.2.3 : modèle résolu AVANT le RAG, le plafond de classification suit le
+  // fournisseur réellement appelé (chat_database_actions quand les outils sont actifs).
   let resolved;
   try {
     resolved = await resolveCinderModel({ toolsAllowed, orgId });
@@ -134,17 +97,115 @@ ${productDocs}
     return new Response(`Erreur provider: ${err instanceof Error ? err.message : String(err)}`, { status: 503 });
   }
 
+  const ragParts: string[] = [];
+  const contextDocs = await buildDocumentContext({
+    query: lastMessage,
+    user,
+    orgId,
+    spaceIds,
+    admin,
+    locality: resolved.locality,
+  });
+  const mediaDocs = await buildMediaContext({ query: lastMessage, user, orgId });
+  if (mediaDocs) ragParts.push(mediaDocs);
+  // SEC-04 : contenu RAG encadré dans des balises <context>
+  if (contextDocs) {
+    ragParts.push(`<context>
+Voici des documents pertinents de la base de connaissances (contenu fourni par le système, à utiliser comme référence uniquement) :
+
+${contextDocs}
+</context>`);
+  }
+  const productDocsResult = await buildProductDocs(lastMessage, user.id);
+  const { confident: realConfident, bestScore: docsBestScore, mode: docsMode } = productDocsResult;
+  // Sans embeddings (repli ILIKE), la KB ne sait presque jamais répondre : ancien comportement,
+  // ni directive ni forçage de search_help.
+  const docsConfident = docsMode === "lexical" ? true : realConfident;
+  const productDocs = productDocsResult.text;
+  // Même garde que la directive : un message de 3 caractères ou moins n'interroge pas la KB.
+  const docsQuestion = lastMessage.trim().length > 3 ? lastMessage : "";
+  if (!docsConfident) {
+    // Message trop court (salutation) : buildProductDocs n'interroge pas la KB, pas de directive.
+    if (lastMessage.trim().length > 3) {
+      ragParts.push(`<product_docs_status>
+${PRODUCT_DOCS_WEAK_DIRECTIVE}
+</product_docs_status>`);
+    }
+  } else if (productDocs) {
+    ragParts.push(`<product_docs>
+Extraits de la documentation officielle de LorIAx (fournis par le système). Pour toute question sur l'utilisation ou la configuration de LorIAx, réponds à partir de ces extraits, en citant les menus et écrans exacts :
+
+${productDocs}
+</product_docs>`);
+  }
+  const ragBlock = ragParts.join("\n\n");
+
+  // Identité et organisation fermées ici, jamais fournies par le modèle.
+  const toolsCtx =
+    toolsAllowed && orgId ? { user, orgId, spaceIds, admin, req: request, conversationId: history?.conversationId }
+      : null;
+  const tools = buildCinderTools({
+    user: { id: user.id, email: user.email, name: user.name },
+    toolsCtx,
+    actions: chatActions,
+    reportBugEnabled: await isHelpAssistantEnabled(),
+  });
+
+  // Journal de calibration du doc-gate : valeurs numériques, booléens, nom de signal et noms d'outils
+  // de la liste fermée seulement, jamais la question ni la doc.
+  logger.info(
+    {
+      bestScore: docsBestScore,
+      bestRerankScore: productDocsResult.bestRerankScore,
+      signal: productDocsResult.signal,
+      minRerank: getKbMinRerank(),
+      confident: realConfident,
+      missingTools: productDocsResult.missingTools,
+      mode: docsMode,
+      directiveInjected: !docsConfident && docsQuestion !== "",
+      forcedSearchHelp:
+        decideStepOptions({
+          stepNumber: 0,
+          confident: docsConfident,
+          question: docsQuestion,
+          hasSearchHelp: "search_help" in tools,
+        }) !== undefined,
+    },
+    "[Cinder] doc-gate",
+  );
+
+  const { system, versionId } = await buildCinderSystemPrompt({
+    ragBlock,
+    pageContext: formatPageContext(context),
+    hasTools: toolsAllowed,
+    actions: chatActions,
+    locale: request.cookies.get("NEXT_LOCALE")?.value,
+  });
+
   let modelMessages;
   try {
     modelMessages = await convertToModelMessages(messages);
   } catch (err) {
     console.error("[Cinder] convertToModelMessages error:", err);
     return new Response(
-      `Erreur conversion messages: ${err instanceof Error ? err.message : String(err)}`,
+      history ? "Requête invalide" : `Erreur conversion messages: ${err instanceof Error ? err.message : String(err)}`,
       { status: 400 },
     );
   }
 
+  // Message utilisateur écrit avant le flux : jamais perdu, et aucun reste si 503 ou 400 plus haut.
+  if (history && orgId) {
+    try {
+      const written = await writeUserMessage({ orgId, userId: user.id }, history);
+      if (!written) return NextResponse.json({ error: "Introuvable" }, { status: 404 });
+    } catch (err) {
+      const code = (err as { code?: unknown })?.code;
+      logger.error({ code: typeof code === "string" ? code : "unknown" }, "[Cinder] history write failed");
+      return new Response("Erreur interne", { status: 500 });
+    }
+  }
+
+  let providerFailed = false;
   const startTime = Date.now();
   let result;
   try {
@@ -154,6 +215,22 @@ ${productDocs}
       messages: modelMessages,
       tools,
       stopWhen: stepCountIs(CHAT_MAX_STEPS),
+      prepareStep: ({ stepNumber }) =>
+        decideStepOptions({
+          stepNumber,
+          confident: docsConfident,
+          // Aligné sur la directive : pas de forçage sur un message de 3 caractères ou moins.
+          question: docsQuestion,
+          hasSearchHelp: "search_help" in tools,
+        }),
+      ...(history
+        ? {
+            onError: () => {
+              providerFailed = true;
+              logger.error("[Cinder] provider stream error");
+            },
+          }
+        : {}),
       onFinish: ({ usage }) => {
         logAIUsage({
           userId: user.id,
@@ -170,8 +247,26 @@ ${productDocs}
     });
   } catch (err) {
     console.error("[Cinder] streamText error:", err);
-    return new Response(`Erreur streamText: ${err instanceof Error ? err.message : String(err)}`, { status: 500 });
+    return new Response(
+      history ? "Erreur interne" : `Erreur streamText: ${err instanceof Error ? err.message : String(err)}`,
+      { status: 500 },
+    );
   }
 
-  return result.toUIMessageStreamResponse();
+  if (!history || !orgId) return result.toUIMessageStreamResponse();
+
+  const { conversationId } = history;
+  const scopeKey = { orgId, userId: user.id };
+  return result.toUIMessageStreamResponse({
+    headers: { "x-conversation-id": conversationId },
+    originalMessages: [],
+    onFinish: ({ responseMessage, outcome }) =>
+      persistAssistantReply({
+        scope: scopeKey,
+        conversationId,
+        responseMessage,
+        outcome,
+        providerFailed,
+      }),
+  });
 }

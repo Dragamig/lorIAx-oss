@@ -48,7 +48,7 @@ C'est voulu : un changement ou une réinitialisation de mot de passe invalide le
 - L'IA nécessite qu'un fournisseur soit configuré sur l'instance (Claude, OpenAI, Mistral ou Ollama).
 - Si aucun fournisseur n'est configuré, les fonctions IA restent indisponibles. Demandez à votre administrateur d'en activer un.
 - Si le fournisseur IA refuse les requêtes (clé invalide, limite de son côté), contactez l'administrateur.
-- Le chat IA est l'entrée **Assistant IA** de la barre latérale (`/ai`). Le bouton d'aide **?**, en bas de la barre latérale, n'apparaît que si un administrateur a activé l'assistant d'aide dans `/admin/ai/settings` et qu'une IA est configurée. Voir la fiche « Aide et prise en main ».
+- Le chat IA s'ouvre par l'entrée **Cinder** de la barre latérale (`/ai`, vue plein écran). Le bouton chouette **Cinder**, en bas de la barre latérale, n'apparaît que si un administrateur a activé l'interrupteur **Activer Cinder** dans **Administration** > **Modules et services** > **Intelligence artificielle** > **Assistant Cinder** (`/admin/ai/cinder`) et qu'une IA est configurée. Voir les fiches « Aide et prise en main » et « Cinder, l'assistant IA ».
 
 ## Recherche
 
@@ -67,6 +67,7 @@ C'est voulu : un changement ou une réinitialisation de mot de passe invalide le
 - Authentifiez-vous avec votre adresse e-mail et votre mot de passe LorIAx. Si votre client accepte un jeton (en-tête Bearer), vous pouvez aussi utiliser une clé créée dans **Paramètres > Clés API** avec la permission **Calendrier (lecture)** ou **Calendrier (écriture)** cochée ; une clé sans permission calendrier est refusée.
 - L'adresse à saisir se trouve dans **Paramètres > Général**, section **Synchronisation du calendrier**, lien **Synchroniser avec un autre agenda**.
 - Si votre administrateur a exigé une réinitialisation de votre mot de passe, la synchronisation CalDAV est refusée tant que vous ne l'avez pas changé. Connectez-vous une fois dans l'application pour le faire.
+- Si votre compte a une authentification à deux facteurs, le mot de passe n'ouvre plus CalDAV : saisissez une clé API avec la permission Calendrier à la place du mot de passe (Paramètres, onglet Clés API).
 - Après plusieurs échecs d'authentification d'affilée, la voie CalDAV est temporairement bloquée pour votre compte. Corrigez les identifiants dans votre client, puis patientez quelques minutes : une synchronisation réussie remet le compteur à zéro.
 - Pour un calendrier externe ponctuel, utilisez l'import/export iCal (.ics).
 - Le calendrier de LorIAx s'ouvre par l'entrée **Calendrier** de la barre latérale (`/calendar`).
@@ -89,7 +90,7 @@ C'est voulu : un changement ou une réinitialisation de mot de passe invalide le
 
 ## Décrire un problème
 
-- L'assistant d'aide (bouton **?**) répond aux questions d'utilisation, mais ne transmet aucun signalement : il n'y a pas de bouton de remontée de bug dans l'édition open source. Voir la fiche « Aide et prise en main ».
+- Le bouton chouette **Cinder** répond aux questions d'utilisation, mais ne transmet aucun signalement : il n'y a pas de bouton de remontée de bug dans l'édition open source. Voir la fiche « Aide et prise en main ».
 - Notez ce que vous faisiez, ce que vous attendiez et ce qui s'est passé.
 - Précisez la page concernée et, si possible, une capture d'écran.
 - Transmettez ces informations à l'administrateur de votre instance ou au canal de support défini par votre organisation.

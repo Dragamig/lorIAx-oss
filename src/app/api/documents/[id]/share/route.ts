@@ -10,6 +10,10 @@ import { dispatchWebhookEvent, organizationIdOfSpace } from "@/lib/webhooks/disp
 import { randomBytes } from "crypto";
 import { syncDocumentUsages } from "@/lib/media/usages";
 import logger from "@/lib/logger";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
+
+const revokeShareSchema = z.object({ shareId: z.string().uuid() }).strict();
 
 // POST — Create a public share link
 export async function POST(
@@ -149,12 +153,9 @@ export async function DELETE(
 
   const { id } = await params;
 
-  const body = await request.json();
-  const { shareId } = body as { shareId: string };
-
-  if (!shareId) {
-    return NextResponse.json({ error: "shareId requis" }, { status: 400 });
-  }
+  const parsedBody = await parseJson(request, revokeShareSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { shareId } = parsedBody.data;
 
   const [doc] = await db
     .select({ spaceId: documents.spaceId })
@@ -171,7 +172,7 @@ export async function DELETE(
   await db
     .update(publicShares)
     .set({ revokedAt: new Date() })
-    .where(eq(publicShares.id, shareId));
+    .where(and(eq(publicShares.id, shareId), eq(publicShares.documentId, id)));
 
   // Log activity
   logActivity({

@@ -3,7 +3,11 @@ import { getSessionUser } from "@/lib/auth/get-user";
 import { canCrossOrgBoundary, INSTANCE_ADMIN_ONLY_MESSAGE } from "@/lib/auth/rbac";
 import { getEmailConfig, verifyResend } from "@/lib/email/provider";
 import { Resend } from "resend";
-import logger from "@/lib/logger";
+import {
+  safeErrorResponse,
+  classifyMailError,
+  MAIL_ERROR_LABELS,
+} from "@/lib/api/safe-error";
 
 /**
  * AZ-08, porte dérobée par l'exercice de la configuration.
@@ -59,11 +63,11 @@ export async function POST() {
       message: `Email de test envoyé à ${user.email}`,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Erreur inconnue";
-    logger.error("[resend-test] Erreur: %s", message);
-    return NextResponse.json(
-      { error: `Échec Resend : ${message}` },
-      { status: 500 }
-    );
+    const code = classifyMailError(err);
+    return safeErrorResponse(err, {
+      context: "resend-test",
+      message: `Échec Resend : ${MAIL_ERROR_LABELS[code]}`,
+      extra: { code },
+    });
   }
 }

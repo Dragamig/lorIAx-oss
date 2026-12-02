@@ -1,5 +1,6 @@
 "use client";
 
+import { useDelayedTooltip } from "@/lib/ui/use-delayed-tooltip";
 import { Hint } from "@/components/ui/hint";
 import { useState, useEffect, useCallback, useMemo, useRef, useId } from "react";
 import { useTranslations } from "next-intl";
@@ -95,20 +96,14 @@ function IconButton({
   disabledReason?: string;
   danger?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const { open, handlers: tipHandlers } = useDelayedTooltip();
   const tipId = useId();
   const disabled = Boolean(disabledReason);
   const tip = disabledReason ?? label;
   return (
     <span
       className="relative inline-flex"
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
-      onFocus={() => setOpen(true)}
-      onBlur={() => setOpen(false)}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") setOpen(false);
-      }}
+      {...tipHandlers}
     >
       <button
         type="button"

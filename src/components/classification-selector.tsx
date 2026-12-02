@@ -113,7 +113,7 @@ export function ClassificationSelector({
               )}
             </button>
             {!isAllowed && (
-              <div className="absolute left-1/2 -translate-x-1/2 bottom-full mb-1 hidden group-hover:block z-50 whitespace-nowrap rounded bg-foreground px-2 py-1 text-xs text-background shadow">
+              <div className="absolute left-1/2 -translate-x-1/2 bottom-full mb-1 invisible opacity-0 transition-[opacity,visibility] duration-0 group-hover:visible group-hover:opacity-100 group-hover:delay-[3000ms] z-50 whitespace-nowrap rounded bg-foreground px-2 py-1 text-xs text-background shadow">
                 Non autorisé par la classification de l&apos;espace
               </div>
             )}

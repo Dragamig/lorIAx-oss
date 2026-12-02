@@ -38,7 +38,7 @@ const makeChainableMock = () => {
       Promise.resolve(results[idx - 1] ?? []).then(resolve, reject),
     insert: vi.fn().mockReturnThis(),
     values: vi.fn().mockReturnThis(),
-    returning: vi.fn(() => Promise.resolve([{ id: "preset-1" }])),
+    returning: vi.fn(() => Promise.resolve([{ id: "0000006a-0000-4000-8000-00000000006a" }])),
     delete: vi.fn(() => ({ where: deleteWhere })),
   };
   return self;
@@ -105,7 +105,7 @@ describe("GET /api/presets", () => {
 const delReq = () =>
   new NextRequest("http://localhost/api/presets", {
     method: "DELETE",
-    body: JSON.stringify({ id: "preset-1" }),
+    body: JSON.stringify({ id: "0000006a-0000-4000-8000-00000000006a" }),
     headers: { "content-type": "application/json" },
   });
 

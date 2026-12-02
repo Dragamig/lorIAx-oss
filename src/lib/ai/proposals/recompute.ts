@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { aiProposals, type AiProposalRow } from "@/lib/db/schema-ai-proposals";
 import { ToolAccessError, type ChatToolContext } from "@/lib/ai/chat-tools/context";
 import type { SessionUser } from "@/types";
-import { isProposalTypeAllowed, PROPOSAL_TYPE_DISABLED_MESSAGE } from "@/lib/ai/chat-actions-settings";
+import { isProposalTypeAllowed } from "@/lib/ai/chat-actions-settings";
 import { assertProposalAccess } from "./access";
 import { planDeleteRows } from "./plan-delete";
 import { planMergeDuplicates } from "./plan-merge";
@@ -15,10 +15,12 @@ import { ProposalPlanError, type ProposalPayload } from "./types";
 
 export type RecomputeOutcome =
   | { status: "recomputed"; proposal: AiProposalRow }
+  | { status: "access_lost"; reason: "not_found" | "forbidden" }
   | { status: "refused" | "not_applicable" | "plan_failed"; message: string };
 
 const REFUSED = "Cette proposition ne peut plus être recalculée";
-const NOT_APPLICABLE = "Une création de lignes n'a rien à recalculer";
+const NOT_APPLICABLE = "Une création de lignes n'a rien à recalculer. Demandez à Cinder de la refaire.";
+const RECOMPUTE_DISABLED = "Votre administrateur a désactivé les modifications par Cinder.";
 
 /** Rejoue l'intention du payload stocké sur l'état actuel de la base. */
 function replay(databaseId: string, payload: ProposalPayload): Promise<ProposalPlan> | null {
@@ -51,12 +53,17 @@ export async function recomputeProposal(args: {
   const { user, orgId } = args;
   const old = await getOwnProposal({ id: args.proposalId, userId: user.id, orgId });
   if (!old) throw new ToolAccessError("not_found");
-  await assertProposalAccess({ user, orgId, proposal: old, minPermission: "editor", req: args.req });
+  try {
+    await assertProposalAccess({ user, orgId, proposal: old, minPermission: "editor", req: args.req });
+  } catch (e) {
+    if (e instanceof ToolAccessError) return { status: "access_lost", reason: e.code };
+    throw e;
+  }
   if (old.status !== "pending" && old.status !== "stale" && old.status !== "expired" && old.status !== "failed") {
     return { status: "refused", message: REFUSED };
   }
   if (!(await isProposalTypeAllowed(orgId, (old.payload as ProposalPayload).type))) {
-    return { status: "refused", message: PROPOSAL_TYPE_DISABLED_MESSAGE };
+    return { status: "refused", message: RECOMPUTE_DISABLED };
   }
   const planning = replay(old.databaseId, old.payload as ProposalPayload);
   if (planning === null) return { status: "not_applicable", message: NOT_APPLICABLE };
@@ -75,6 +82,8 @@ export async function recomputeProposal(args: {
     payload: plan.payload,
     freshness: plan.freshness,
     replacesId: old.id,
+    conversationId: old.conversationId,
+    messageId: old.messageId,
   });
   await db
     .update(aiProposals)

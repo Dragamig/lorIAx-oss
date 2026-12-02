@@ -6,6 +6,7 @@ import { useVirtualizer } from "@tanstack/react-virtual"
 import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react"
 import type { MediaSort } from "@/lib/media/filters"
 import type { MediaListItem } from "@/lib/media/list"
+import { mediaPreviewSrc } from "@/lib/media/urls"
 import { cn } from "@/lib/utils"
 import { MediaGridSkeleton, type MediaViewProps } from "./media-grid"
 import { startMediaDrag } from "./media-drag"
@@ -174,7 +175,18 @@ export function MediaList({
                 />
               </span>
               <span role="gridcell" className="flex min-w-0 items-center gap-2">
-                <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                {!item.thumbnailUrl && mediaPreviewSrc(item) ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={mediaPreviewSrc(item) ?? undefined}
+                    alt=""
+                    loading="lazy"
+                    draggable={false}
+                    className="h-6 w-6 shrink-0 rounded-sm object-cover"
+                  />
+                ) : (
+                  <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                )}
                 <span className="truncate">{name}</span>
                 {flaggedIds?.has(item.id) && (
                   <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" aria-label={t("bulk.flagged")} />

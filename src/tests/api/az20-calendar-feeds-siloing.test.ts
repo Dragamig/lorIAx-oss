@@ -82,9 +82,9 @@ beforeEach(() => {
 
 describe("DELETE /api/calendar-feeds : appartenance dans la clause where", () => {
   it("contraint la suppression à l'identifiant ET au propriétaire", async () => {
-    deletedRows = [{ id: "feed-1" }];
+    deletedRows = [{ id: "3f6c1a52-8b1e-4c6e-9d57-0a1b2c3d4e5f" }];
     const { DELETE } = await import("@/app/api/calendar-feeds/route");
-    const res = await DELETE(req("feed-1"));
+    const res = await DELETE(req("3f6c1a52-8b1e-4c6e-9d57-0a1b2c3d4e5f"));
     expect(res.status).toBe(200);
 
     expect(deleteWhere).toHaveBeenCalledTimes(1);
@@ -99,7 +99,7 @@ describe("DELETE /api/calendar-feeds : appartenance dans la clause where", () =>
     // La suppression bornée au propriétaire ne renvoie aucune ligne.
     deletedRows = [];
     const { DELETE } = await import("@/app/api/calendar-feeds/route");
-    const res = await DELETE(req("feed-de-bob"));
+    const res = await DELETE(req("7a9d2e41-5c3b-4f80-8e12-6b7c8d9e0f1a"));
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: "Flux introuvable" });
   });
@@ -107,7 +107,7 @@ describe("DELETE /api/calendar-feeds : appartenance dans la clause where", () =>
   it("répond 401 sans toucher à la base si la session est absente", async () => {
     mockUser.mockResolvedValueOnce(null as never);
     const { DELETE } = await import("@/app/api/calendar-feeds/route");
-    const res = await DELETE(req("feed-1"));
+    const res = await DELETE(req("3f6c1a52-8b1e-4c6e-9d57-0a1b2c3d4e5f"));
     expect(res.status).toBe(401);
     expect(deleteWhere).not.toHaveBeenCalled();
   });

@@ -6,6 +6,7 @@ export default defineConfig({
     // Premier test de chaque route : import à froid de gros modules, > 5 s sous charge.
     testTimeout: 30000,
     globals: true,
+    setupFiles: ["./vitest/setup-tooltip.ts"],
     environment: "node",
     exclude: ["e2e/**", "node_modules/**", ".next/**", "video/**", "tmp/**"],
   },

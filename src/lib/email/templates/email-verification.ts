@@ -1,4 +1,4 @@
-import { wrapInLayout } from "./base-layout";
+import { wrapInLayout, escapeHtml, safeUrl } from "./base-layout";
 
 interface EmailVerificationTemplateParams {
   userName: string;
@@ -6,18 +6,9 @@ interface EmailVerificationTemplateParams {
   expiresInHours: number;
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
 export function emailVerificationEmail(params: EmailVerificationTemplateParams) {
   const name = escapeHtml(params.userName);
-  const url = escapeHtml(params.verifyUrl);
+  const url = safeUrl(params.verifyUrl);
 
   const html = wrapInLayout(`
     <h2 style="margin:0 0 16px;font-size:18px;font-weight:600;color:#18181b;">

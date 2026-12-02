@@ -360,6 +360,8 @@ export const RATE_LIMITS = {
   mediaMultipartOpen: { maxRequests: 10, windowMs: 60 * 60 * 1000 },
   /** Signature de parts multipart : 120 appels (20 parts chacun) par minute et par utilisateur */
   mediaMultipartSign: { maxRequests: 120, windowMs: 60 * 1000 },
+  /** Signalement de bug vers GitHub : 5 par heure et par utilisateur */
+  bugReport: { maxRequests: 5, windowMs: 60 * 60 * 1000 },
   /** Meet: 20 requests per minute */
   meet: { maxRequests: 20, windowMs: 60 * 1000 },
 } as const;

@@ -17,6 +17,18 @@ La page affiche à gauche l'arbre des dossiers, des tags et des vues (Tous les m
 
 Chaque fichier fait au plus 50 Mo (200 Mo pour une vidéo, voir **Grosses vidéos** plus bas pour aller jusqu'à 5 Go). Si un fichier identique existe déjà, LorIAx le signale : **Réutiliser l'existant** évite le doublon, **Téléverser quand même** crée une copie. Les formats non acceptés sont refusés avec le motif.
 
+### Zip : extraire ou garder
+
+Quand vous ajoutez un zip, un choix apparaît sous son nom : **Extraire dans un dossier** (par défaut) ou **Garder le zip** (le zip est envoyé tel quel, comme un seul média). Avec Extraire, l'aperçu indique le nombre de fichiers et le poids décompressé, et le nom du dossier créé se modifie avant l'envoi. Les sous-dossiers du zip sont recréés dans la médiathèque.
+
+Certains éléments sont ignorés : les dossiers `__MACOSX`, les fichiers `.DS_Store` et cachés, et les types de fichiers refusés. Un bandeau les compte, avec **Voir le détail**. Si le zip dépasse 500 fichiers ou 2 Go décompressés, l'extraction est impossible et le zip est gardé tel quel.
+
+Dans la file, une ligne unique « Extraction de … » regroupe les fichiers du zip et se déplie pour montrer chacun. Le bouton de la ligne annule l'extraction en cours (les fichiers déjà ajoutés restent). En cas d'échec partiel, **Réessayer** renvoie seulement les fichiers en échec. À la fin, une notification propose **Ouvrir le dossier** et **Annuler**.
+
+### File d'envoi
+
+**Vider les terminés** retire de la liste les envois terminés ; il est inactif tant qu'aucun envoi n'est terminé. Le bouton **Retirer** d'une ligne la sort de la liste sans supprimer le média déjà ajouté.
+
 ## Classer
 
 - **Dossiers** : **Nouveau dossier** dans l'arbre. Un dossier se renomme, se déplace et se supprime ; à sa suppression, les médias et sous-dossiers remontent d'un niveau.

@@ -11,6 +11,16 @@ import logger from "@/lib/logger";
 import { ensureTeamCalendar } from "@/lib/calendar/auto-provision";
 import { createTeamChannel } from "@/lib/chat/channel-hooks";
 import { getRequestOrgId } from "@/lib/org/get-request-org";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
+
+const createTeamSchema = z
+  .object({
+    name: z.string().trim().min(1).max(255),
+    description: z.string().max(2000).nullish(),
+  })
+  .strict();
+const deleteTeamSchema = z.object({ id: z.string().uuid() }).strict();
 
 export async function GET() {
   const user = await getSessionUser();
@@ -59,18 +69,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Organisation introuvable" }, { status: 404 });
   }
 
-  let body;
-  try {
-    body = await request.json();
-  } catch (err) {
-    logger.error({ err }, "[teams] Invalid JSON in POST request");
-    return NextResponse.json({ error: "Requête JSON invalide" }, { status: 400 });
-  }
-  const { name, description } = body;
-
-  if (!name) {
-    return NextResponse.json({ error: "Nom requis" }, { status: 400 });
-  }
+  const parsedBody = await parseJson(request, createTeamSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { name, description } = parsedBody.data;
 
   const [team] = await db
     .insert(teams)
@@ -149,17 +150,9 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
   }
 
-  let body;
-  try {
-    body = await request.json();
-  } catch (err) {
-    logger.error({ err }, "[teams] Invalid JSON in DELETE request");
-    return NextResponse.json({ error: "Requête JSON invalide" }, { status: 400 });
-  }
-  const { id } = body;
-  if (!id) {
-    return NextResponse.json({ error: "ID requis" }, { status: 400 });
-  }
+  const parsedBody = await parseJson(request, deleteTeamSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { id } = parsedBody.data;
 
   // Cloisonnement : interdire la suppression d'une équipe hors de l'org
   // courante, et n'accepter cette org que si l'administrateur en est membre.

@@ -134,6 +134,29 @@ export interface ModuleEnv {
 
 export type Env = z.infer<typeof baseEnvSchema> & ModuleEnv;
 
+/** Identifiants S3 d'exemple (compose de développement, .env.example), refusés en production. */
+const EXAMPLE_S3_VALUES: Record<"S3_ACCESS_KEY" | "S3_SECRET_KEY", string[]> = {
+  S3_ACCESS_KEY: ["loriax_s3", "GK6c6f72696178000000000000"],
+  S3_SECRET_KEY: [
+    "loriax_s3_secret",
+    "6c6f726961787365637265740000000000000000000000000000000000000000",
+  ],
+};
+
+function exampleCredentialErrors(env: NodeJS.ProcessEnv): string[] {
+  if (env.NODE_ENV !== "production") return [];
+  const errors: string[] = [];
+  for (const [name, examples] of Object.entries(EXAMPLE_S3_VALUES)) {
+    const value = env[name];
+    if (value && examples.includes(value)) {
+      errors.push(
+        `  - ${name}: valeur d'exemple interdite en production, générer un secret (openssl rand -hex 32)`
+      );
+    }
+  }
+  return errors;
+}
+
 let _env: Env | undefined;
 
 export function validateEnv(): Env {
@@ -150,6 +173,13 @@ export function validateEnv(): Env {
       .join("\n");
     throw new Error(
       `\n❌ Variables d'environnement invalides :\n${errors}\n\nConsultez .env.example pour la configuration.\n`
+    );
+  }
+
+  const exampleErrors = exampleCredentialErrors(process.env);
+  if (exampleErrors.length > 0) {
+    throw new Error(
+      `\n❌ Identifiants d'exemple détectés :\n${exampleErrors.join("\n")}\n\nConsultez .env.example pour la configuration.\n`
     );
   }
 

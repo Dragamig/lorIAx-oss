@@ -18,6 +18,8 @@ export type ChatToolContext = {
   spaceIds: string[];
   admin: boolean;
   req?: NextRequest;
+  /** Conversation d'historique Cinder en cours (liée aux propositions créées). */
+  conversationId?: string;
 };
 
 const GENERIC_MESSAGE = "Base introuvable ou accès refusé";

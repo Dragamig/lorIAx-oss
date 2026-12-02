@@ -18,7 +18,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       case "refused":
         return NextResponse.json({ code: "refused", error: out.message }, { status: 409 });
       case "plan_failed":
-        return NextResponse.json({ code: "plan_failed", error: out.message }, { status: 422 });
+        return NextResponse.json(
+          {
+            code: "plan_failed",
+            error: "Une ou plusieurs lignes n'existent plus. Demandez à Cinder de refaire la proposition.",
+          },
+          { status: 422 },
+        );
+      case "access_lost":
+        return out.reason === "forbidden"
+          ? NextResponse.json(
+              { code: "access_lost", error: "Vous n'avez plus accès en modification à cette base." },
+              { status: 403 },
+            )
+          : NextResponse.json({ code: "database_gone", error: "Cette base n'existe plus." }, { status: 404 });
       case "not_applicable":
         return NextResponse.json({ code: "not_applicable", error: out.message }, { status: 400 });
     }

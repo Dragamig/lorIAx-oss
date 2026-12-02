@@ -5,7 +5,17 @@ import { eq, and } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { hasGlobalRole } from "@/lib/auth/rbac";
 import { getRequestOrgId } from "@/lib/org/get-request-org";
+import { removeUserFromTeamChannels } from "@/lib/chat/channel-access";
+import logger from "@/lib/logger";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { subscribeToTeamCalendar, unsubscribeFromTeamCalendar } from "@/lib/calendar/auto-provision";
+
+const teamRole = z.enum(["member", "admin"]);
+const addMemberSchema = z
+  .object({ userId: z.string().uuid(), role: teamRole.optional() })
+  .strict();
+const updateRoleSchema = z.object({ userId: z.string().uuid(), role: teamRole }).strict();
 
 type RouteContext = { params: Promise<{ teamId: string }> };
 
@@ -93,11 +103,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
   }
 
   const { teamId } = await context.params;
-  const { userId, role = "member" } = await request.json();
-
-  if (!userId) {
-    return NextResponse.json({ error: "userId requis" }, { status: 400 });
-  }
+  const parsedBody = await parseJson(request, addMemberSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { userId, role = "member" } = parsedBody.data;
 
   const scope = await resolveTeamInOrg(user, teamId);
   if (!scope) return teamNotFound();
@@ -135,11 +143,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
   }
 
   const { teamId } = await context.params;
-  const { userId, role } = await request.json();
-
-  if (!userId || !role) {
-    return NextResponse.json({ error: "userId et role requis" }, { status: 400 });
-  }
+  const parsedBody = await parseJson(request, updateRoleSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { userId, role } = parsedBody.data;
 
   const scope = await resolveTeamInOrg(user, teamId);
   if (!scope) return teamNotFound();
@@ -175,6 +181,11 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
 
   // Remove team calendar subscription
   await unsubscribeFromTeamCalendar(userId, teamId).catch(() => {});
+
+  // Retire le membre des canaux de chat liés à l'équipe et expulse ses sockets
+  await removeUserFromTeamChannels(teamId, userId).catch((err) =>
+    logger.error({ err }, "[teams] Erreur retrait canaux chat")
+  );
 
   return NextResponse.json({ success: true });
 }

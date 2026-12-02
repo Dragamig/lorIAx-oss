@@ -1,3 +1,5 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { imageProviders } from "@/lib/db/schema";
@@ -37,6 +39,16 @@ export async function GET() {
   );
 }
 
+const createProviderSchema = z
+  .object({
+    name: z.string().min(1).max(100),
+    displayName: z.string().min(1).max(255),
+    providerType: z.string().min(1).max(50),
+    baseUrl: z.string().max(2000).nullish(),
+    apiKey: z.string().max(5000).nullish(),
+  })
+  .strict();
+
 export async function POST(req: NextRequest) {
   const user = await getSessionUser();
   if (!user || !hasGlobalRole(user.globalRole, "admin"))
@@ -49,13 +61,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Organisation introuvable" }, { status: 404 });
   }
 
-  let body;
-  try {
-    body = await req.json();
-  } catch (err) {
-    return NextResponse.json({ error: 'Corps JSON invalide' }, { status: 400 });
-  }
-  const { name, displayName, providerType, baseUrl, apiKey } = body;
+  const parsed = await parseJson(req, createProviderSchema);
+  if (!parsed.ok) return parsed.response;
+  const { name, displayName, providerType, baseUrl, apiKey } = parsed.data;
   if (!name || !displayName || !providerType)
     return NextResponse.json({ error: "name, displayName et providerType requis" }, { status: 400 });
 

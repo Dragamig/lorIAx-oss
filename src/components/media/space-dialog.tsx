@@ -87,7 +87,7 @@ export function SpaceDialog({ open, onOpenChange, mediaId, currentSpace, spaces,
           <Label htmlFor={selectId}>{t("space.target")}</Label>
           <select
             id={selectId}
-            className="h-8 w-full rounded-lg border border-input bg-transparent px-2 text-sm"
+            className="h-8 w-full rounded-lg border border-input bg-background text-foreground px-2 text-sm"
             value={target}
             onChange={(e) => setTarget(e.target.value)}
           >

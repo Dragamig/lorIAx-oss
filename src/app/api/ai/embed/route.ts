@@ -1,3 +1,5 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { db } from "@/lib/db";
@@ -7,6 +9,8 @@ import { checkDocumentEditAccess } from "@/lib/auth/check-access";
 import { indexDocument, isEmbeddingConfiguredAsync } from "@/lib/ai/embeddings";
 import { checkRateLimitAsync, RATE_LIMITS } from "@/lib/rate-limit";
 import logger from "@/lib/logger";
+
+const embedSchema = z.object({ documentId: z.string().min(1).max(100) }).strict();
 
 export async function POST(request: NextRequest) {
   const user = await getSessionUser();
@@ -35,7 +39,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { documentId } = await request.json();
+  const parsed = await parseJson(request, embedSchema);
+  if (!parsed.ok) return parsed.response;
+  const { documentId } = parsed.data;
 
   if (!documentId || typeof documentId !== "string") {
     return NextResponse.json({ error: "documentId requis" }, { status: 400 });

@@ -32,9 +32,19 @@ describe("processImage", () => {
     expect(r.width).toBe(400);
     expect(r.height).toBe(800);
   });
-  it("svg : tout a null", async () => {
-    const r = await processImage(Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>"), "image/svg+xml");
-    expect(r).toEqual({ width: null, height: null, thumbnail: null, thumbnailMime: null, hasLocationExif: false });
+  it("svg : miniature webp rasterisee avec dimensions", async () => {
+    const svg = "<svg xmlns='http://www.w3.org/2000/svg' width='100' height='50'><rect width='100' height='50' fill='red'/></svg>";
+    const r = await processImage(Buffer.from(svg), "image/svg+xml");
+    expect(r.thumbnailMime).toBe("image/webp");
+    expect(r.width).toBe(100);
+    expect(r.height).toBe(50);
+    const meta = await sharp(r.thumbnail!).metadata();
+    expect(meta.format).toBe("webp");
+    expect(meta.width).toBe(320);
+  });
+  it("svg geant : refuse au-dela de la limite de pixels", async () => {
+    const svg = "<svg xmlns='http://www.w3.org/2000/svg' width='100000' height='100000'/>";
+    await expect(processImage(Buffer.from(svg), "image/svg+xml")).rejects.toThrow();
   });
 });
 

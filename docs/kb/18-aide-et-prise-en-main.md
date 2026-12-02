@@ -1,15 +1,15 @@
 ---
 title: "Aide et prise en main"
-description: "Se faire aider dans LorIAx : bouton d'aide ? et assistant d'aide, visite guidée (tuto) à la première connexion, relancer le tuto, espace démo Découverte LorIAx, badges, menu utilisateur et palette de commandes Ctrl+K."
+description: "Se faire aider dans LorIAx : Cinder (bouton chouette et page plein écran), visite guidée (tuto) à la première connexion, relancer le tuto, espace démo Découverte LorIAx, badges, menu utilisateur et palette de commandes Ctrl+K."
 ---
 
-## L'assistant d'aide (bouton ?)
+## Se faire aider par Cinder
 
-L'assistant d'aide répond aux questions sur l'utilisation de LorIAx : fonctionnalités, menus, paramètres, prise en main. Il s'appuie uniquement sur la documentation produit de LorIAx et dit qu'il n'a pas l'information quand elle n'y figure pas.
+Cinder répond aux questions sur l'utilisation de LorIAx (fonctionnalités, menus, paramètres, prise en main) à partir de la documentation produit, et sur vos contenus : il cherche dans les espaces auxquels vous avez accès et peut lire vos bases. Quand l'information manque, il le dit.
 
-1. En bas de la barre latérale, à droite du menu utilisateur, cliquez sur l'icône **?** (info-bulle **Aide**), entre la **Messagerie** et les notifications.
-2. Le panneau **Assistant d'aide** s'ouvre à droite. Cliquez sur une suggestion (« Comment créer une base de données ? », « Comment partager un document ? ») ou tapez votre question dans le champ **Votre question...**, puis envoyez.
-3. Fermez le panneau avec la croix **Fermer**, la touche Échap ou un clic en dehors.
+1. En bas de la barre latérale, cliquez sur le bouton chouette **Cinder**. Vous pouvez aussi ouvrir la vue plein écran avec l'entrée **Cinder** du menu (`/ai`).
+2. Le panneau **Cinder** s'ouvre à droite. Cliquez sur une suggestion (**Partager un document**, **Créer une base**, **Résumer cette page**) ou tapez votre question dans le champ **Écrire à Cinder**, puis envoyez avec Entrée.
+3. Fermez le panneau avec la croix **Fermer** ou la touche Échap. Un clic en dehors ne le ferme pas : le panneau reste ancré à droite pendant que vous travaillez.
 
 ### Remonter un problème
 
@@ -17,15 +17,14 @@ L'assistant d'aide ne propose pas de bouton de signalement et ne transmet rien :
 
 ### Pourquoi je ne vois pas le bouton ?
 
-Le bouton **?** n'apparaît que si les deux conditions sont réunies :
+Le bouton chouette **Cinder** de la barre latérale n'apparaît que si les deux conditions sont réunies :
 
-- l'assistant d'aide est activé par un administrateur : page **Réglages** de l'administration IA (`/admin/ai/settings`), section **Assistant d'aide**, interrupteur **Activer l'assistant d'aide**, puis **Enregistrer**. Il est activé par défaut ; désactivé, le bouton disparaît pour tous les utilisateurs ;
-- au moins un fournisseur IA est configuré. Sinon, la page de réglages affiche l'avertissement **Aucune IA configurée** avec le lien **Configurer un fournisseur IA** (`/admin/ai/providers`).
+- l'assistant d'aide est activé par un administrateur : **Administration** > **Modules et services** > **Intelligence artificielle** > **Assistant Cinder** (`/admin/ai/cinder`), carte **Activation**, interrupteur **Activer Cinder**, puis **Enregistrer**. Il est activé par défaut ; désactivé, le bouton disparaît pour tous les utilisateurs (l'entrée **Cinder** du menu, `/ai`, reste accessible) ;
+- au moins un fournisseur IA est configuré. Sinon, la page **Assistant Cinder** affiche l'avertissement **Aucune IA configurée** avec le lien **Configurer un fournisseur IA** (`/admin/ai/providers`).
 
-### Assistant d'aide ou Assistant IA ?
+### Panneau ou vue plein écran ?
 
-- **Assistant d'aide** (bouton **?**) : répond sur le mode d'emploi de LorIAx, à partir de la documentation produit. Il ne lit pas vos documents.
-- **Assistant IA** (entrée **Assistant IA** de la barre latérale, `/ai`) : chat sur vos propres contenus, qui cherche les passages pertinents dans les espaces auxquels vous avez accès (il consulte aussi la documentation produit). Voir la fiche « Assistant IA ».
+Il n'y a qu'un seul Cinder, présenté de deux façons. Le panneau (bouton chouette en bas de la barre latérale) et la vue plein écran (entrée **Cinder** du menu, `/ai`) partagent la même conversation. Le bouton **Agrandir en plein écran** du panneau ouvre la vue plein écran ; le bouton **Rendre au panneau** de la vue plein écran ramène à la page d'origine avec le panneau ouvert. Les conversations sont enregistrées : le bouton **Historique** du panneau (icône horloge) et la colonne de gauche de `/ai` les listent, et `Ctrl+Maj+L` (`Cmd+Maj+L` sur Mac) ouvre et ferme le panneau. Une pastille rouge sur le bouton chouette indique les propositions en attente. Détail : fiche « Cinder, l'assistant IA », section **Historique des conversations**.
 
 ## La visite guidée (tuto)
 
@@ -48,7 +47,7 @@ Chaque étape met en avant un élément de l'écran, avec un compteur **Étape n
 5. **Ton calendrier** : la vue semaine.
 6. **Tes tâches** : la page **Mes tâches** (`/tasks`).
 7. **Créer une présentation** : la page **Présentations** (`/presentations`). Étape retirée si le module Présentations est désactivé.
-8. **L'assistant IA** : la page **Assistant IA** (`/ai`).
+8. **Cinder** : la page **Cinder** (`/ai`).
 9. **La palette de commandes** : la palette s'ouvre automatiquement.
 10. **Bravo, tu as fait le tour !** : le menu utilisateur, avec les boutons **Aller à mon vrai espace** et **Supprimer l'espace démo**.
 
@@ -92,7 +91,7 @@ Le groupe **Actions rapides** reste toujours affiché, quelle que soit la saisie
 - **Accueil** (`/`)
 - **Recherche avancée** (`/search`)
 - **Graphe de connaissances** (`/graph`)
-- **Assistant IA** (`/ai`)
+- **Cinder** (`/ai`)
 - **Nouveau document** (`/new`)
 - **Paramètres** (`/settings`)
 - **Ouvrir la médiathèque** et **Téléverser**, si la Médiathèque est active.

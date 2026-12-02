@@ -10,6 +10,24 @@ import {
 import { mergeDepthForKey, mergeSettingValue } from "@/lib/settings/merge";
 import { stripModuleToggleFields } from "@/lib/settings/module-toggles";
 import { INFRASTRUCTURE_KEYS, maskSecrets } from "@/lib/settings/secrets";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
+
+const settingsObject = z.record(z.string().max(128), z.unknown());
+const putSettingsSchema = z
+  .object({
+    ai_global: settingsObject,
+    ai_alerts: settingsObject,
+    rolePermissions: settingsObject,
+    whisper: settingsObject,
+    ollama: settingsObject,
+    transcription: settingsObject,
+    voxtral: settingsObject,
+    help_assistant_enabled: z.union([z.boolean(), settingsObject]),
+    rerank: settingsObject,
+  })
+  .partial()
+  .strict();
 
 const AI_SETTINGS_KEYS = [
   "ai_global",
@@ -84,11 +102,9 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: "Non autorisé" }, { status: 403 });
   }
 
-  const body = await request.json();
-
-  if (!body || typeof body !== "object") {
-    return NextResponse.json({ error: "Corps invalide" }, { status: 400 });
-  }
+  const parsed = await parseJson(request, putSettingsSchema, { maxBytes: 2_000_000 });
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
 
   const instanceAdmin = canCrossOrgBoundary(user.globalRole);
 

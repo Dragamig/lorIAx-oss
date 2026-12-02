@@ -225,7 +225,9 @@ describe("POST /api/v1/documents — droit d'écriture sur l'espace", () => {
   });
 
   it("répond 201 et crée le document pour un éditeur de l'espace", async () => {
-    h.select.mockReturnValue(selectChain([{ id: SPACE }]));
+    h.select
+      .mockReturnValueOnce(selectChain([{ id: SPACE }]))
+      .mockReturnValueOnce(selectChain([])); // aucun chemin en collision
     h.checkSpaceWriteAccess.mockResolvedValue(true);
 
     const { POST } = await import("@/app/api/v1/documents/route");

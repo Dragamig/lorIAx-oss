@@ -76,7 +76,7 @@ describe("fusion de niveau 2 (rolePermissions)", () => {
     expect(mergeDepthForKey("ai_global")).toBe(1);
   });
 
-  // Régression : /admin/system gère canCreateSpaces & co, /admin/ai/settings
+  // Régression : /admin/system gère canCreateSpaces & co, /admin/ai/access
   // gère canUseAI & co, sur les MEMES rôles et la MEME ligne system_settings.
   // Au niveau 1, enregistrer l'un remplaçait l'objet du rôle en bloc et
   // effaçait les permissions de l'autre écran.

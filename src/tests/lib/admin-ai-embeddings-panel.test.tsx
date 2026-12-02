@@ -5,11 +5,14 @@ import { cleanup, render, screen } from "@testing-library/react";
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/i18n/routing", () => ({
+  Link: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a>,
+}));
 vi.mock("next-auth/react", () => ({
   useSession: () => ({ data: { user: { globalRole: "super_admin" } }, status: "authenticated" }),
 }));
 
-import AdminAIProvidersPage from "@/app/[locale]/(app)/admin/ai/providers/page";
+import AdminAIProvidersPage from "@/app/[locale]/(app)/admin/ai/search/page";
 
 const json = (b: unknown) =>
   Promise.resolve(new Response(JSON.stringify(b), { status: 200, headers: { "Content-Type": "application/json" } }));

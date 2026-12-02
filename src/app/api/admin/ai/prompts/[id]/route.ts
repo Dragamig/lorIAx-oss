@@ -4,6 +4,16 @@ import { aiPrompts, aiPromptVersions } from "@/lib/db/schema-ai";
 import { eq, desc } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { hasGlobalRole } from "@/lib/auth/rbac";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
+
+const patchPromptSchema = z
+  .object({
+    name: z.string().min(1).max(255).optional(),
+    description: z.string().max(5000).nullish(),
+    isActive: z.boolean().optional(),
+  })
+  .strict();
 
 export async function GET(
   _request: NextRequest,
@@ -44,8 +54,9 @@ export async function PATCH(
   }
 
   const { id } = await params;
-  const body = await request.json();
-  const { name, description, isActive } = body;
+  const parsed = await parseJson(request, patchPromptSchema);
+  if (!parsed.ok) return parsed.response;
+  const { name, description, isActive } = parsed.data;
 
   const updates: Record<string, unknown> = { updatedAt: new Date() };
   if (name !== undefined) updates.name = name;

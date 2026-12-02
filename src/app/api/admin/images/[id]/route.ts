@@ -1,3 +1,5 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { media } from "@/lib/db/schema";
@@ -13,6 +15,8 @@ import { requireOrgScoped, OrgScopeError } from "@/lib/auth/require-org-scoped";
  * (audit du 2026-08-19) : `requireOrgScoped` s'ajoute ici au rôle global
  * d'administrateur déjà exigé, il ne le remplace pas.
  */
+const renameImageSchema = z.object({ name: z.string().max(1000) }).strict();
+
 export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -31,7 +35,9 @@ export async function PATCH(
   }
 
   const { id } = await params;
-  const { name } = await req.json();
+  const parsedBody = await parseJson(req, renameImageSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { name } = parsedBody.data;
   if (!name?.trim()) return NextResponse.json({ error: "Nom requis" }, { status: 400 });
 
   const [row] = await db

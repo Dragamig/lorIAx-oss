@@ -20,6 +20,9 @@ import { Hint } from "@/components/ui/hint";
 import { useRegistrationOpen } from "@/hooks/use-registration-open";
 import { useTranslations } from "next-intl";
 import { LOCALES } from "@/i18n/config";
+import { safeCallbackUrl } from "@/lib/auth/safe-callback-url";
+import { PasskeyLoginButton } from "@/components/auth/mfa/passkey-login-button";
+import { LoginMfaStep, type MfaStepError } from "@/components/auth/mfa/login-mfa-step";
 
 // Le middleware stocke le pathname complet (avec préfixe locale) dans callbackUrl.
 // useRouter() de next-intl re-préfixe la locale → double /fr/fr. On strip le préfixe.
@@ -34,7 +37,7 @@ function LoginForm() {
   const tv = useTranslations("auth.verifyEmail");
   const router = useRouter();
   const searchParams = useSearchParams();
-  const callbackUrl = searchParams.get("callbackUrl") || "/";
+  const callbackUrl = safeCallbackUrl(searchParams.get("callbackUrl"));
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -43,6 +46,9 @@ function LoginForm() {
   const [cooldown, setCooldown] = useState(0);
   const [resending, setResending] = useState(false);
   const { open: registrationOpen } = useRegistrationOpen();
+  // Étape « second facteur » : le mot de passe reste en mémoire le temps de la saisie du code.
+  const [mfaStep, setMfaStep] = useState(false);
+  const [mfaError, setMfaError] = useState<MfaStepError>(null);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -93,10 +99,44 @@ function LoginForm() {
         setUnverifiedEmail(email.trim());
         return;
       }
+      if (result.code === "mfa_required") {
+        setMfaError(null);
+        setMfaStep(true);
+        return;
+      }
       setError(t("errors.invalidCredentials"));
       return;
     }
 
+    await finishLogin();
+  }
+
+  async function handleMfaSubmit(payload: { totp: string } | { backupCode: string } | { passkey: string }) {
+    setMfaError(null);
+    setLoading(true);
+    const result = await signIn("credentials", {
+      email,
+      password,
+      ...payload,
+      redirect: false,
+    });
+    setLoading(false);
+
+    if (result?.error) {
+      // Tout refus autre qu'un code faux (quota, mot de passe changé) se lit comme un verrouillage.
+      setMfaError(result.code === "mfa_invalid" ? "invalid" : "locked");
+      return;
+    }
+    await finishLogin();
+  }
+
+  function cancelMfa() {
+    setMfaStep(false);
+    setMfaError(null);
+    setPassword("");
+  }
+
+  async function finishLogin() {
     const rootDomain = process.env.NEXT_PUBLIC_ROOT_DOMAIN;
     if (rootDomain) {
       try {
@@ -124,6 +164,25 @@ function LoginForm() {
   function fillCredentials(email: string, password: string) {
     setEmail(email);
     setPassword(password);
+  }
+
+  if (mfaStep) {
+    return (
+      <LoginMfaStep
+        loading={loading}
+        error={mfaError}
+        onSubmit={handleMfaSubmit}
+        onCancel={cancelMfa}
+        extraActions={
+          <PasskeyLoginButton
+            email={email}
+            password={password}
+            disabled={loading || mfaError === "locked"}
+            onAssertion={(passkey) => void handleMfaSubmit({ passkey })}
+          />
+        }
+      />
+    );
   }
 
   return (
@@ -195,15 +254,7 @@ function LoginForm() {
             </div>
 
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label htmlFor="password">{t("passwordLabel")}</Label>
-                <Link
-                  href="/forgot-password"
-                  className="text-xs text-muted-foreground hover:text-primary transition-colors"
-                >
-                  {t("forgotPassword")}
-                </Link>
-              </div>
+              <Label htmlFor="password">{t("passwordLabel")}</Label>
               <Input
                 id="password"
                 type="password"
@@ -212,6 +263,14 @@ function LoginForm() {
                 required
                 placeholder={t("passwordPlaceholder")}
               />
+              <div className="flex justify-end">
+                <Link
+                  href="/forgot-password"
+                  className="text-xs text-muted-foreground hover:text-primary transition-colors inline-flex items-center min-h-6"
+                >
+                  {t("forgotPassword")}
+                </Link>
+              </div>
             </div>
 
             <Button type="submit" className="w-full" disabled={loading}>

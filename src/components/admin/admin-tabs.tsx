@@ -1,19 +1,16 @@
 "use client";
 
-import { usePathname, Link } from "@/i18n/routing";
 import { useEffect, useState } from "react";
 import {
   Users,
   Building2,
   FileText,
   Settings,
-  Shield,
   Tag,
   DoorOpen,
   PenLine,
   Blocks,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
 import { getModuleManifests } from "@/lib/modules/registry";
 import { getClientSlots } from "@/lib/modules/hooks.client";
 
@@ -108,13 +105,8 @@ export function resolveActiveTabHref(
   return isModuleConfigPage ? MODULES_TAB_HREF : null;
 }
 
-interface AdminTabsProps {
-  userRole: string;
-  userCapabilities: string[];
-}
-
-export function AdminTabs({ userRole, userCapabilities }: AdminTabsProps) {
-  const pathname = usePathname();
+/** Sections visibles pour ce rôle et ces capacités, onglets de modules compris. */
+export function useVisibleAdminTabs(userRole: string, userCapabilities: string[]): Tab[] {
   const [meetingRoomsEnabled, setMeetingRoomsEnabled] = useState(false);
 
   // Capacités des modules actifs : tient compte de la licence, de l'offre de
@@ -138,7 +130,7 @@ export function AdminTabs({ userRole, userCapabilities }: AdminTabsProps) {
     userCapabilities.includes("template_graphic_editor");
 
   const tabs = composeAdminTabs(BASE_ADMIN_TABS, getClientSlots().adminTabs);
-  const visibleTabs = tabs.filter((t) => {
+  return tabs.filter((t) => {
     if (t.flag === "meeting_rooms" && !meetingRoomsEnabled) return false;
     if (t.superAdminOnly && !isSuperAdmin) return false;
     if (isAdmin && t.access.includes("admin")) return true;
@@ -146,40 +138,4 @@ export function AdminTabs({ userRole, userCapabilities }: AdminTabsProps) {
     if (isTemplateEditor && t.access.includes("template_editor")) return true;
     return false;
   });
-
-  const activeHref = resolveActiveTabHref(
-    pathname,
-    visibleTabs.map((t) => t.href)
-  );
-
-  return (
-    <div className="border-b border-border bg-card px-6 py-4">
-      <div className="flex items-center gap-3 mb-4">
-        <Shield className="h-6 w-6 text-primary" />
-        <h1 className="text-2xl font-bold">Administration</h1>
-      </div>
-      <div className="flex gap-1 flex-wrap">
-        {visibleTabs.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = tab.href === activeHref;
-          return (
-            <Link
-              key={tab.href}
-              href={tab.href}
-              aria-current={isActive ? "page" : undefined}
-              className={cn(
-                "flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg transition-colors",
-                isActive
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:bg-accent hover:text-foreground"
-              )}
-            >
-              <Icon className="h-4 w-4" />
-              {tab.label}
-            </Link>
-          );
-        })}
-      </div>
-    </div>
-  );
 }

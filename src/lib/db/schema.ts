@@ -496,6 +496,8 @@ export const aiProviders = pgTable(
     pricing: jsonb("pricing"),
     icon: varchar("icon", { length: 50 }),
     color: varchar("color", { length: 7 }),
+    /** 'local' : le contenu reste sur l'infrastructure ; 'cloud' : tiers (plafond de classification, V14.2.3). */
+    locality: varchar("locality", { length: 8 }).notNull().default("cloud"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -2353,6 +2355,11 @@ export * from "./schema-presentations";
 // Mailing : réexport obligatoire, sinon `drizzle-kit push` ne crée jamais la table mail_accounts en production.
 export * from "./schema-mailing";
 // Propositions IA et journal d'outils : réexport obligatoire, sinon `drizzle-kit push` ne crée jamais ces tables en production (incident chat v1.80.1).
+// Historique des conversations Cinder : reexport obligatoire, sinon `drizzle-kit push` ne cree jamais ces tables en production (incident chat v1.80.1).
+export * from "./schema-conversations";
 export * from "./schema-ai-proposals";
 // Propositions de creation IA (tableur, document, presentation) : reexport obligatoire, sinon `drizzle-kit push` ne cree jamais la table en production.
 export * from "./schema-ai-creation-proposals";
+// Sessions d'authentification revocables (ASVS V7.4.1) : reexport obligatoire, sinon `drizzle-kit push` ne cree jamais la table en production.
+export * from "./schema-auth-sessions";
+export * from "./schema-mfa";

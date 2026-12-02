@@ -70,14 +70,14 @@ const ctx = { params: Promise.resolve({ id: "doc-1" }) };
 const req = () =>
   new NextRequest("http://localhost/api/documents/doc-1/comments", {
     method: "DELETE",
-    body: JSON.stringify({ commentId: "comment-1" }),
+    body: JSON.stringify({ commentId: "11111111-1111-4111-8111-111111111111" }),
     headers: { "content-type": "application/json" },
   });
 
 beforeEach(() => {
   vi.clearAllMocks();
   selectCall = 0;
-  commentRows = [{ id: "comment-1", documentId: "doc-1", userId: "author" }];
+  commentRows = [{ id: "11111111-1111-4111-8111-111111111111", documentId: "doc-1", userId: "author" }];
   docRows = [{ spaceId: "space-1" }];
   mockView.mockResolvedValue(true);
   mockEdit.mockResolvedValue(false);
@@ -133,5 +133,36 @@ describe("DELETE /api/documents/[id]/comments — contrôle d'accès", () => {
     const { DELETE } = await import("@/app/api/documents/[id]/comments/route");
     const res = await DELETE(req(), ctx);
     expect(res.status).toBe(404);
+  });
+});
+
+describe("schéma strict du corps des commentaires (ASVS V2.2.1)", () => {
+  it("DELETE refuse un champ inconnu et un commentId non UUID", async () => {
+    const { DELETE } = await import("@/app/api/documents/[id]/comments/route");
+    const mk = (body: unknown) =>
+      new NextRequest("http://localhost/api/documents/doc-1/comments", {
+        method: "DELETE",
+        body: JSON.stringify(body),
+        headers: { "content-type": "application/json" },
+      });
+    const ctx = { params: Promise.resolve({ id: "doc-1" }) };
+    expect((await DELETE(mk({ commentId: "x" }), ctx)).status).toBe(400);
+    expect(
+      (await DELETE(mk({ commentId: "11111111-1111-4111-8111-111111111111", extra: 1 }), ctx)).status
+    ).toBe(400);
+  });
+  it("POST et PATCH refusent un type faux", async () => {
+    const { POST, PATCH } = await import("@/app/api/documents/[id]/comments/route");
+    const mk = (method: string, body: unknown) =>
+      new NextRequest("http://localhost/api/documents/doc-1/comments", {
+        method,
+        body: JSON.stringify(body),
+        headers: { "content-type": "application/json" },
+      });
+    const ctx = { params: Promise.resolve({ id: "doc-1" }) };
+    expect((await POST(mk("POST", { content: 5 }), ctx)).status).toBe(400);
+    expect(
+      (await PATCH(mk("PATCH", { commentId: "11111111-1111-4111-8111-111111111111", resolved: "oui" }), ctx)).status
+    ).toBe(400);
   });
 });
