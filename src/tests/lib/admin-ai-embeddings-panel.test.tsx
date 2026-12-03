@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
@@ -36,9 +36,9 @@ describe("panneau embeddings", () => {
     reindex = { ...idle, current: { providerId: "p1", model: "mistral-embed", dimensions: 1024 } };
     render(<AdminAIProvidersPage />);
     const box = await screen.findByTestId("embedding-models");
-    await screen.findByText(/Index actuel/);
+    // « Index actuel » s'affiche d'abord sur « Aucun index » : attendre la réponse de reindex.
+    await waitFor(() => expect(box.textContent).toContain("mistral-embed (Prov), 1024 dimensions"));
     expect(box.textContent).toContain("Modèle assigné : text-embedding-3-small (Prov), 1536 dimensions");
-    expect(box.textContent).toContain("mistral-embed (Prov), 1024 dimensions");
     expect(screen.getByRole("alert").textContent).toContain("Réindexation nécessaire pour appliquer le nouveau modèle");
   });
   it("identique : ligne Modèle actif, sans alerte", async () => {
