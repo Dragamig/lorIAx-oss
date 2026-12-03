@@ -13,13 +13,19 @@ const MAX_PREVIEW_BYTES = 10 * 1024 * 1024;
 /** Strip HTML tags and decode common entities to prevent stored XSS via metadata. */
 function stripHtml(value: string | undefined | null): string | undefined {
   if (!value) return undefined;
-  return value
-    .replace(/<[^>]*>/g, "")
+  // Decode entities first (&amp; last to avoid double unescaping), then strip tags until stable.
+  let out = value
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&")
     .replace(/&quot;/g, '"')
-    .replace(/&#x27;/g, "'");
+    .replace(/&#x27;/g, "'")
+    .replace(/&amp;/g, "&");
+  let prev: string;
+  do {
+    prev = out;
+    out = out.replace(/<[^>]*>/g, "");
+  } while (out !== prev);
+  return out.replace(/[<>]/g, "");
 }
 
 // Cache en mémoire avec TTL de 24h
