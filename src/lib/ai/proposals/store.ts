@@ -18,6 +18,9 @@ export async function createProposal(input: {
   payload: ProposalPayload;
   freshness: Freshness;
   replacesId?: string;
+  /** Rattachement explicite (recalcul) ; sinon la conversation du contexte. */
+  conversationId?: string | null;
+  messageId?: string | null;
 }): Promise<AiProposalRow> {
   const now = Date.now();
   const [row] = await db
@@ -26,6 +29,8 @@ export async function createProposal(input: {
       orgId: input.ctx.orgId,
       userId: input.ctx.user.id,
       databaseId: input.databaseId,
+      conversationId: input.conversationId ?? input.ctx.conversationId ?? null,
+      messageId: input.messageId ?? null,
       type: input.payload.type,
       payload: input.payload,
       freshness: input.freshness,

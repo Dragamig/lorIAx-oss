@@ -7,6 +7,8 @@ import { getSpaceBySlugForRequest } from "@/lib/org/scoped-space";
 import { getOrgMemberIds } from "@/lib/org/org-members";
 import { hasGlobalRole } from "@/lib/auth/rbac";
 import type { UserRole } from "@/types";
+import { pruneSpaceChannels } from "@/lib/chat/channel-access";
+import logger from "@/lib/logger";
 import { logActivity } from "@/lib/activity";
 import { createNotification, createNotifications } from "@/lib/notifications";
 import { z } from "zod";
@@ -312,6 +314,11 @@ export async function DELETE(
         eq(spacePermissions.spaceId, space.id)
       )
     );
+
+  // Revalide les membres du canal de l'espace et expulse ceux qui n'ont plus accès
+  await pruneSpaceChannels(space.id).catch((err) =>
+    logger.error({ err }, "[spaces] Erreur retrait canal chat")
+  );
 
   logActivity({
     userId: user.id,

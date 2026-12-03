@@ -6,6 +6,10 @@ import {
   setChatRetentionDays,
 } from "@/lib/chat/retention";
 import logger from "@/lib/logger";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
+
+const retentionSchema = z.object({ days: z.number().int() }).strict();
 
 /**
  * GET /api/admin/chat/retention
@@ -41,8 +45,9 @@ export async function PUT(req: NextRequest) {
   }
 
   try {
-    const body = await req.json();
-    const days = body?.days;
+    const parsed = await parseJson(req, retentionSchema);
+    if (!parsed.ok) return parsed.response;
+    const days = parsed.data.days;
 
     // Validation
     if (typeof days !== "number" || !Number.isInteger(days)) {

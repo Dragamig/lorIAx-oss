@@ -14,3 +14,15 @@ export function mediaContentUrl(m: VersionedMedia): string {
 export function mediaVersionContentUrl(mediaId: string, version: number): string {
   return `/api/media/${mediaId}/versions/${version}/content`
 }
+
+/**
+ * Source d'aperçu d'un média : la miniature, sinon le contenu lui-même pour un
+ * SVG sans miniature (médias importés avant la rastérisation). Le contenu SVG
+ * est servi en CSP sandbox et un `<img>` n'exécute aucun script.
+ */
+export function mediaPreviewSrc(
+  m: VersionedMedia & { thumbnailUrl: string | null; mimeType: string },
+): string | null {
+  if (m.thumbnailUrl) return m.thumbnailUrl
+  return m.mimeType.toLowerCase() === "image/svg+xml" ? mediaContentUrl(m) : null
+}

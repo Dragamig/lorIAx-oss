@@ -26,9 +26,18 @@ describe("webhook entrant des automatismes dans le proxy", () => {
   });
 
   it("redirige toujours une route d'API protegee sans session", async () => {
-    const res = await proxy(new NextRequest("http://localhost/api/automations", { method: "POST" }));
+    const res = await proxy(new NextRequest("http://localhost/api/automations", { method: "POST", headers: { origin: "http://localhost" } }));
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toContain("/login");
+  });
+});
+
+describe("controle d'origine des ecritures dans le proxy", () => {
+  it("refuse en 403 une ecriture d'origine etrangere", async () => {
+    const res = await proxy(
+      new NextRequest("http://localhost/api/automations", { method: "POST", headers: { origin: "https://evil.example" } }),
+    );
+    expect(res.status).toBe(403);
   });
 });
 
@@ -39,6 +48,8 @@ describe("routes planifiees (secret CRON_SECRET) dans le proxy", () => {
     expect(isPublicCronPath("/api/calendar-reminders")).toBe(true);
     expect(isPublicCronPath("/api/cron/media-purge")).toBe(true);
     expect(isPublicCronPath("/api/cron/media-usages")).toBe(true);
+    expect(isPublicCronPath("/api/cron/ai-conversations-purge")).toBe(true);
+    expect(isPublicCronPath("/api/cron/ai-conversations-purge/x")).toBe(false);
     expect(isPublicCronPath("/api/cron/media-purge/x")).toBe(false);
     expect(isPublicCronPath("/api/cron/autre")).toBe(false);
     expect(isPublicCronPath("/api/calendar-reminders/x")).toBe(false);

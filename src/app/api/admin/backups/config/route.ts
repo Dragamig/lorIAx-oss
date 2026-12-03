@@ -11,6 +11,34 @@ import { reloadBackupScheduler } from "@/lib/backup/scheduler";
 import { mergeSettingValue } from "@/lib/settings/merge";
 import { stripModuleToggleFields } from "@/lib/settings/module-toggles";
 import { maskSecrets, preserveExistingSecrets } from "@/lib/settings/secrets";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
+
+const s3ConfigSchema = z
+  .object({
+    s3BackupEndpoint: z.string().max(500).nullable(),
+    s3BackupPort: z.union([z.string().max(10), z.number().int().min(0).max(65535)]).nullable(),
+    s3BackupRegion: z.string().max(100).nullable(),
+    s3BackupBucket: z.string().max(255).nullable(),
+    s3BackupAccessKey: z.string().max(500).nullable(),
+    s3BackupSecretKey: z.string().max(2000).nullable(),
+    s3BackupUseSsl: z.boolean().nullable(),
+    // Interrupteur du module, relu par le GET puis réémis par l'écran ; il est
+    // retiré avant écriture par `stripModuleToggleFields`.
+    enabled: z.boolean(),
+  })
+  .partial()
+  .strict();
+const scheduleSchema = z
+  .object({
+    clientCron: z.string().max(100),
+    technicalCron: z.string().max(100),
+    enabled: z.boolean(),
+  })
+  .strict();
+const backupConfigSchema = z
+  .object({ s3: s3ConfigSchema.nullish(), schedule: scheduleSchema.nullish() })
+  .strict();
 
 export async function GET() {
   const user = await getSessionUser();
@@ -56,12 +84,9 @@ export async function PUT(request: NextRequest) {
     );
   }
 
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
-  }
+  const parsed = await parseJson(request, backupConfigSchema);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
   const now = new Date();
 
   // Save S3 config

@@ -32,6 +32,12 @@ vi.mock("bcryptjs", () => ({
   default: { compare: bcryptCompare, hash: vi.fn(async () => "hash") },
 }));
 
+// Hors sujet ici : le second facteur a ses propres tests (auth-mfa-login.test.ts).
+vi.mock("@/lib/auth/mfa/service", () => ({
+  hasVerifiedFactor: vi.fn(async () => false),
+  verifySecondFactor: vi.fn(async () => ({ ok: false })),
+}));
+
 vi.mock("@/lib/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));

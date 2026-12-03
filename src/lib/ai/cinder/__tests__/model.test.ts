@@ -35,6 +35,17 @@ describe("resolveCinderModel", () => {
     expect(withFallback).not.toHaveBeenCalled();
     expect(r).toMatchObject({ providerId: "p", model: "m", usageType: "chat" });
   });
+  it("expose la nature du fournisseur réellement résolu (B1)", async () => {
+    withFallback.mockResolvedValue({ languageModel: {}, providerId: "p", model: "m", usageType: "chat_database_actions", locality: "cloud" });
+    const r = await resolveCinderModel({ toolsAllowed: true, orgId: "org-1" });
+    expect(r.locality).toBe("cloud");
+    plain.mockResolvedValue({ languageModel: {}, providerId: "p", model: "m", locality: "local" });
+    expect((await resolveCinderModel({ toolsAllowed: false, orgId: "o" })).locality).toBe("local");
+  });
+  it("nature absente : cloud (fail-closed)", async () => {
+    const r = await resolveCinderModel({ toolsAllowed: false, orgId: "o" });
+    expect(r.locality).toBe("cloud");
+  });
   it("jamais l'usage help", async () => {
     await resolveCinderModel({ toolsAllowed: true, orgId: "o" });
     await resolveCinderModel({ toolsAllowed: false, orgId: "o" });

@@ -7,6 +7,7 @@ import { canCrossOrgBoundary } from "@/lib/auth/rbac";
 import { isOrgMember } from "@/lib/org/resolve-request-org";
 import { listableMediaCondition } from "@/lib/media/list";
 import type { SessionUser } from "@/types";
+import { FOLDER_NAME_MAX } from "@/lib/media/folder-limits";
 
 export type FolderNode = {
   id: string;
@@ -26,7 +27,7 @@ export class FolderError extends Error {
   }
 }
 
-export const FOLDER_NAME_MAX = 200;
+export { FOLDER_NAME_MAX };
 const WRITE_ROLES = new Set(["admin", "editor"]);
 
 type FolderRow = { id: string; parentId: string | null; name: string };

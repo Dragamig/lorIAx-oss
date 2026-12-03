@@ -8,6 +8,8 @@ export interface CinderPromptInput {
   pageContext: string;
   hasTools: boolean;
   actions: ChatActionsSettings;
+  /** Langue de l'interface (code court), repli quand celle de la question est ambiguë. */
+  locale?: string;
 }
 
 /**
@@ -27,7 +29,13 @@ export async function buildCinderSystemPrompt(
     { hasTools: input.hasTools, actions: input.actions },
   );
   const help = getHooks().help;
+  const fallback = input.locale ? `dans la langue de l'interface (${input.locale})` : "en français";
+  const languageRule = `LANGUE :
+- Réponds dans la langue du dernier message de l'utilisateur, quelle que soit la langue de ces consignes, de la documentation ou de l'interface.
+- Si cette langue est ambiguë (message très court, mélange de langues), réponds ${fallback}.
+- Garde les noms de menus et d'écrans tels qu'ils figurent dans la documentation.
+`;
   const helpRules = `AIDE PRODUIT :
 - Si l'information n'existe pas dans la documentation, dis-le et invite l'utilisateur à reformuler sa question${help.unansweredHint()}.${help.systemPromptAddendum()}`;
-  return { system: `${base}\n\n${helpRules}`, versionId };
+  return { system: `${base}\n\n${languageRule}\n${helpRules}`, versionId };
 }

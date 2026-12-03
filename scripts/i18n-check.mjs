@@ -14,6 +14,7 @@
 import { readdirSync, readFileSync } from "fs";
 import { resolve, dirname } from "path";
 import { fileURLToPath } from "url";
+import { icuArgs } from "./icu-args.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const messagesDir = resolve(__dirname, "../messages");
@@ -44,21 +45,6 @@ function flatten(obj, prefix = "") {
     }
   }
   return out;
-}
-
-/**
- * Extrait les noms d'arguments ICU d'un message.
- * Heuristique : tout identifiant suivant directement une accolade ouvrante
- * ({name}, {count, plural, …}). Les sous-messages « {# items} » commencent
- * par « # » et ne sont donc pas capturés.
- */
-function icuArgs(value) {
-  if (typeof value !== "string") return new Set();
-  const args = new Set();
-  for (const m of value.matchAll(/\{\s*([a-zA-Z_][a-zA-Z0-9_]*)/g)) {
-    args.add(m[1]);
-  }
-  return args;
 }
 
 const reference = flatten(loadJson(REFERENCE));

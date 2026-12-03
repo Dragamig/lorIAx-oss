@@ -4,6 +4,10 @@ import { systemSettings } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { hasGlobalRole } from "@/lib/auth/rbac";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
+
+const aliasesSchema = z.record(z.string().max(100), z.array(z.string().max(100)).max(100));
 
 const SETTING_KEY = "slash_command_aliases";
 
@@ -26,20 +30,9 @@ export async function PUT(req: NextRequest) {
   if (!user || !hasGlobalRole(user.globalRole, "admin"))
     return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
 
-  let body;
-  try {
-    body = await req.json();
-  } catch (e) {
-    return NextResponse.json({ error: "JSON invalide" }, { status: 400 });
-  }
-  if (typeof body !== "object" || body === null || Array.isArray(body))
-    return NextResponse.json({ error: "Format invalide" }, { status: 400 });
-
-  // Validate: each value must be an array of strings
-  for (const [, v] of Object.entries(body)) {
-    if (!Array.isArray(v) || v.some((a) => typeof a !== "string"))
-      return NextResponse.json({ error: "Format invalide" }, { status: 400 });
-  }
+  const parsed = await parseJson(req, aliasesSchema);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
 
   await db
     .insert(systemSettings)

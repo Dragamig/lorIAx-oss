@@ -1,0 +1,55 @@
+{
+  "type": "doc",
+  "content": [
+    { "type": "heading", "attrs": { "level": 2 }, "content": [{ "type": "text", "text": "Titre" }] },
+    { "type": "paragraph", "content": [{ "type": "text", "text": "Texte" }] },
+    {
+      "type": "calloutBlock",
+      "attrs": { "calloutType": "warning", "emoji": "⚠️" },
+      "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Attention" }] }]
+    },
+    {
+      "type": "details",
+      "attrs": { "open": true },
+      "content": [
+        { "type": "detailsSummary", "content": [{ "type": "text", "text": "Résumé" }] },
+        { "type": "detailsContent", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Contenu" }] }] }
+      ]
+    },
+    {
+      "type": "table",
+      "content": [
+        {
+          "type": "tableRow",
+          "content": [
+            { "type": "tableHeader", "attrs": { "colspan": 1, "rowspan": 1, "colwidth": null }, "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "A" }] }] }
+          ]
+        },
+        {
+          "type": "tableRow",
+          "content": [
+            { "type": "tableCell", "attrs": { "colspan": 1, "rowspan": 1, "colwidth": null }, "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "1" }] }] }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "taskList",
+      "content": [
+        { "type": "taskItem", "attrs": { "checked": true }, "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Fait" }] }] }
+      ]
+    },
+    { "type": "image", "attrs": { "src": "https://example.com/a.png", "alt": "Exemple", "title": null } },
+    {
+      "type": "chartBlock",
+      "attrs": {
+        "chartType": "bar",
+        "title": "Ventes",
+        "data": "[{\"label\":\"T1\",\"v\":3}]",
+        "columns": "[\"v\"]",
+        "labelKey": "label",
+        "dataSource": "{\"type\":\"manual\"}"
+      }
+    }
+  ]
+}

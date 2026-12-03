@@ -3,6 +3,7 @@
 import { AlertTriangle, Check, Globe, Lock } from "lucide-react"
 import { useLocale, useTranslations } from "next-intl"
 import type { MediaListItem } from "@/lib/media/list"
+import { mediaPreviewSrc } from "@/lib/media/urls"
 import { cn } from "@/lib/utils"
 import { startMediaDrag, type MediaDrag } from "./media-drag"
 import { formatMediaDate, formatMediaSize } from "./media-format"
@@ -47,6 +48,7 @@ export function MediaTile({ item, selected, current, compact, focusable, flagged
   const t = useTranslations("library")
   const locale = useLocale()
   const Icon = KIND_ICONS[item.kind]
+  const previewSrc = mediaPreviewSrc(item)
   const { width, height } = tileDims(compact)
   const name = item.title || item.filename
   const kindLabel = t(`kinds.${item.kind}`)
@@ -91,10 +93,10 @@ export function MediaTile({ item, selected, current, compact, focusable, flagged
         className="relative flex shrink-0 items-center justify-center bg-muted text-muted-foreground"
         style={{ width, height: width }}
       >
-        {item.thumbnailUrl ? (
+        {previewSrc ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={item.thumbnailUrl}
+            src={previewSrc}
             alt={item.altText ?? ""}
             loading="lazy"
             draggable={false}

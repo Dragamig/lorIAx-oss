@@ -1,3 +1,5 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { imageProviders } from "@/lib/db/schema";
@@ -6,6 +8,14 @@ import { getSessionUser } from "@/lib/auth/get-user";
 import { hasGlobalRole } from "@/lib/auth/rbac";
 import { encrypt } from "@/lib/crypto";
 import { getRequestOrgId } from "@/lib/org/get-request-org";
+
+const patchProviderSchema = z
+  .object({
+    isEnabled: z.boolean().optional(),
+    apiKey: z.string().max(5000).nullish(),
+    displayName: z.string().max(255).optional(),
+  })
+  .strict();
 
 export async function PATCH(
   req: NextRequest,
@@ -22,12 +32,9 @@ export async function PATCH(
     return NextResponse.json({ error: "Organisation introuvable" }, { status: 404 });
   }
   const { id } = await params;
-  let body: Record<string, unknown>;
-  try {
-    body = await req.json();
-  } catch (err) {
-    return NextResponse.json({ error: "Corps JSON invalide" }, { status: 400 });
-  }
+  const parsedBody = await parseJson(req, patchProviderSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const body = parsedBody.data;
 
   const updates: Record<string, unknown> = { updatedAt: new Date() };
   if (typeof body.isEnabled === "boolean") updates.isEnabled = body.isEnabled;

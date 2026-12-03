@@ -9,6 +9,8 @@ import {
 } from "@/lib/auth/rbac";
 import { resolveAllowRegistration } from "@/lib/auth/registration-default";
 import { encrypt } from "@/lib/crypto";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { isEmailConfigured } from "@/lib/email/email-configured";
 import { auditLog } from "@/lib/audit/log";
 import { getClientIp } from "@/lib/rate-limit";
@@ -40,6 +42,22 @@ const VALID_KEYS = [
 ] as const;
 
 type SettingsKey = (typeof VALID_KEYS)[number];
+
+/**
+ * Corps du PUT : seules les clés déclarées sont acceptées (champ inconnu = 400),
+ * chacune portant un objet de réglages (ou un booléen pour les interrupteurs de
+ * la racine). La forme interne de chaque section reste libre, elle est fusionnée
+ * et filtrée plus bas (ASVS V2.2.1).
+ */
+const settingValueSchema = z.union([z.record(z.string(), z.unknown()), z.boolean()]);
+const putSettingsSchema = z
+  .object(
+    Object.fromEntries(VALID_KEYS.map((k) => [k, settingValueSchema.optional()])) as Record<
+      SettingsKey,
+      z.ZodOptional<typeof settingValueSchema>
+    >
+  )
+  .strict();
 
 function isValidKey(key: string): key is SettingsKey {
   return (VALID_KEYS as readonly string[]).includes(key);
@@ -87,16 +105,9 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
   }
 
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Corps invalide" }, { status: 400 });
-  }
-
-  if (!body || typeof body !== "object") {
-    return NextResponse.json({ error: "Corps invalide" }, { status: 400 });
-  }
+  const parsedBody = await parseJson(request, putSettingsSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const body = parsedBody.data;
 
   // AZ-08 : refus ATOMIQUE dès qu'une clé d'infrastructure est présente et que
   // l'appelant n'administre pas l'instance. Rien n'est écrit, pas même les

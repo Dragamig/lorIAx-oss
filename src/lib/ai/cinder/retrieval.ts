@@ -3,8 +3,10 @@ import { db } from "@/lib/db";
 import { documents } from "@/lib/db/schema";
 import { searchSemantic, isEmbeddingConfiguredAsync } from "@/lib/ai/embeddings";
 import { rerankCandidates, fetchLimitForRerank } from "@/lib/ai/rerank";
+import { classificationsAbove, isClassificationAllowed, type ProviderLocality } from "@/lib/ai/classification-policy";
 import { sanitizeRagContent } from "@/lib/ai/sanitize-content";
-import { searchKb } from "@/lib/kb/kb";
+import { isKbEmbeddingConfigured, searchKb } from "@/lib/kb/kb";
+import { evaluateDocGate, type DocGateSignal } from "./doc-gate";
 import { buildMediaChatContext } from "@/lib/media/ai/content-search";
 import { isModuleActive } from "@/lib/modules/enablement";
 import type { SessionUser } from "@/types";
@@ -19,9 +21,13 @@ export async function buildDocumentContext(input: {
   orgId: string | null;
   spaceIds: string[];
   admin: boolean;
+  /** Nature du fournisseur de chat RÉELLEMENT appelé (V14.2.3). */
+  locality: ProviderLocality;
 }): Promise<string> {
-  const { query: lastMessage, user, orgId, spaceIds, admin } = input;
+  const { query: lastMessage, user, orgId, spaceIds, admin, locality } = input;
   let contextDocs = "";
+  // V14.2.3 : les fragments dépassant le plafond du fournisseur de chat sont
+  // retirés (pour tous, admins compris) sans refuser le chat.
 
   if (lastMessage.length > 3 && spaceIds.length > 0) {
     if (await isEmbeddingConfiguredAsync()) {
@@ -35,9 +41,10 @@ export async function buildDocumentContext(input: {
         });
 
         if (semanticResults.length > 0) {
-          // Retirer les documents « secret » pour les non-admins.
+          // Retirer les documents « secret » (non-admins) et ceux au-dessus du
+          // plafond du fournisseur.
           let allowed = semanticResults;
-          if (!admin) {
+          {
             const docIds = [
               ...new Set(semanticResults.map((r) => r.documentId)),
             ];
@@ -50,7 +57,11 @@ export async function buildDocumentContext(input: {
               .where(inArray(documents.id, docIds));
             const blocked = new Set(
               docs
-                .filter((d) => d.classification === "secret")
+                .filter(
+                  (d) =>
+                    (!admin && d.classification === "secret") ||
+                    !isClassificationAllowed(d.classification, locality)
+                )
                 .map((d) => d.id)
             );
             allowed = semanticResults.filter((r) => !blocked.has(r.documentId));
@@ -80,8 +91,17 @@ export async function buildDocumentContext(input: {
         inArray(documents.spaceId, spaceIds),
       ];
 
-      if (!admin) {
-        conditions.push(notInArray(documents.classification, ["secret"]));
+      const excluded: string[] = [
+        ...(admin ? [] : ["secret"]),
+        ...classificationsAbove(locality),
+      ];
+      if (excluded.length > 0) {
+        conditions.push(
+          notInArray(
+            documents.classification,
+            [...new Set(excluded)] as ("secret" | "confidential")[]
+          )
+        );
       }
 
       // Troncature côté SQL : seuls les 1500 premiers caractères servent
@@ -90,6 +110,7 @@ export async function buildDocumentContext(input: {
       const relevantDocs = await db
         .select({
           title: documents.title,
+          classification: documents.classification,
           contentText: sql<string>`substring(${documents.contentText}, 1, 1500)`,
         })
         .from(documents)
@@ -104,6 +125,7 @@ export async function buildDocumentContext(input: {
       // Le repli ILIKE ne classe rien par pertinence : reclassement avant usage.
       const reclasses = await rerankCandidates(lastMessage, relevantDocs, {
         getText: (doc) => `${doc.title}\n\n${(doc.contentText || "").slice(0, 1500)}`,
+        getClassification: (doc) => doc.classification,
         topN: 5,
         surface: "chat",
         userId: user.id,
@@ -147,18 +169,57 @@ export async function buildMediaContext(input: {
   return "";
 }
 
-/** Documentation produit (KB d'aide, commune à l'instance), extraits assainis. */
+export interface ProductDocsResult {
+  text: string;
+  confident: boolean;
+  bestScore: number | null;
+  /** "lexical" = repli ILIKE (pas d'embeddings) : le garde-fou documentaire est inactif. */
+  mode: "vector" | "lexical";
+  /** Signal ayant fondé le verdict (null si aucun hit ou erreur). */
+  signal: DocGateSignal | null;
+  /** Meilleur score du reranker parmi les hits (null si reranker éteint). */
+  bestRerankScore: number | null;
+  /** Outils tiers cités par la question mais absents de la documentation. */
+  missingTools: string[];
+}
+
+const NO_PRODUCT_DOCS: ProductDocsResult = {
+  text: "",
+  confident: false,
+  bestScore: null,
+  mode: "vector",
+  signal: null,
+  bestRerankScore: null,
+  missingTools: [],
+};
+
+/**
+ * Documentation produit (KB d'aide, commune à l'instance), extraits assainis.
+ * Le verdict `evaluateDocGate` (reranker, écart cosinus ou lexical, et outil
+ * tiers nommé) décide des hits injectés ; `confident` indique qu'au moins un
+ * hit pertinent fonde la réponse.
+ */
 export async function buildProductDocs(
   query: string,
   userId: string,
   limit = 3,
-): Promise<string> {
-  if (query.length <= 3) return "";
+): Promise<ProductDocsResult> {
+  if (query.length <= 3) return NO_PRODUCT_DOCS;
   try {
+    const mode = (await isKbEmbeddingConfigured()) ? "vector" : "lexical";
     const hits = await searchKb(query, limit, userId);
-    return hits.map((h) => sanitizeRagContent(h.chunkText)).join("\n\n---\n\n");
+    const verdict = evaluateDocGate(query, hits);
+    return {
+      text: verdict.relevant.map((h) => sanitizeRagContent(h.chunkText)).join("\n\n---\n\n"),
+      confident: verdict.confident,
+      bestScore: hits.length > 0 ? Math.max(...hits.map((h) => h.score)) : null,
+      mode,
+      signal: verdict.signal,
+      bestRerankScore: verdict.bestRerankScore,
+      missingTools: verdict.missingTools,
+    };
   } catch (err) {
     console.error("[Cinder] searchKb error:", err);
-    return "";
+    return NO_PRODUCT_DOCS;
   }
 }

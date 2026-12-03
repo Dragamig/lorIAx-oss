@@ -8,7 +8,23 @@ import {
   hasGlobalRole,
   INSTANCE_ADMIN_ONLY_MESSAGE,
 } from "@/lib/auth/rbac";
+import { AI_USAGE_TYPES_ASSIGNABLE } from "@/lib/ai/usage-labels";
 import type { UserRole } from "@/types";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
+
+const assignmentSchema = z
+  .object({
+    usageType: z.enum(aiUsageTypeEnum.enumValues),
+    providerId: z.string().uuid().nullish(),
+    model: z.string().max(255).nullish(),
+    fallbackProviderId: z.string().uuid().nullish(),
+    fallbackModel: z.string().max(255).nullish(),
+    timeoutSeconds: z.number().int().min(1).max(3600).nullish(),
+    maxRetries: z.number().int().min(0).max(20).nullish(),
+    isEnabled: z.boolean().nullish(),
+  })
+  .strict();
 
 /**
  * Assignation d'un modèle par usage (audit AZ-06, lot 6).
@@ -55,12 +71,8 @@ export async function PUT(request: NextRequest) {
     );
   }
 
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({error: 'Invalid JSON'}, {status: 400});
-  }
+  const parsed = await parseJson(request, assignmentSchema);
+  if (!parsed.ok) return parsed.response;
   const {
     usageType,
     providerId,
@@ -70,13 +82,17 @@ export async function PUT(request: NextRequest) {
     timeoutSeconds,
     maxRetries,
     isEnabled,
-  } = body;
+  } = parsed.data;
 
   if (!usageType || !providerId || !model) {
     return NextResponse.json(
       { error: "usageType, providerId et model sont requis" },
       { status: 400 }
     );
+  }
+
+  if (!(AI_USAGE_TYPES_ASSIGNABLE as readonly string[]).includes(usageType)) {
+    return NextResponse.json({ error: "usageType non assignable" }, { status: 400 });
   }
 
   // Check if assignment already exists for this usage type

@@ -1,7 +1,10 @@
 import { createHash } from "crypto";
 import sharp from "sharp";
 
-const PROCESSABLE = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"]);
+const PROCESSABLE = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif", "image/svg+xml"]);
+/** SVG : rastérisation bornée (un SVG déclarant une taille énorme est refusé, l'envoi continue sans miniature). */
+const SVG_DENSITY = 144;
+const SVG_MAX_PIXELS = 25_000_000;
 const THUMBNAIL_WIDTH = 320;
 const TAG_GPS_INFO = 0x8825;
 
@@ -58,11 +61,14 @@ export async function processImage(buffer: Buffer, mime: string): Promise<Proces
   };
   if (!PROCESSABLE.has(mime.toLowerCase())) return empty;
 
-  const image = sharp(buffer, { failOn: "none" });
-  const meta = await image.metadata();
-  const thumbnail = await sharp(buffer, { failOn: "none" })
+  const isSvg = mime.toLowerCase() === "image/svg+xml";
+  // Dimensions lues à la densité native (72) ; la densité haute ne sert qu'au rendu de la miniature.
+  const metaInput = isSvg ? ({ failOn: "none", limitInputPixels: SVG_MAX_PIXELS } as const) : ({ failOn: "none" } as const);
+  const renderInput = isSvg ? ({ ...metaInput, density: SVG_DENSITY } as const) : metaInput;
+  const meta = await sharp(buffer, metaInput).metadata();
+  const thumbnail = await sharp(buffer, renderInput)
     .rotate()
-    .resize({ width: THUMBNAIL_WIDTH, withoutEnlargement: true })
+    .resize({ width: THUMBNAIL_WIDTH, withoutEnlargement: !isSvg })
     .webp({ quality: 80 })
     .toBuffer();
 

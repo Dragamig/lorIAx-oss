@@ -133,7 +133,7 @@ export function Tooltip({
   return (
     <span
       role="tooltip"
-      className={`pointer-events-none absolute z-40 hidden ${side === "top" ? "bottom-full mb-1" : "top-full mt-1"} w-max max-w-64 whitespace-normal rounded bg-neutral-900 px-2 py-1 text-[11px] font-normal leading-snug text-white shadow group-hover/tip:block group-focus-within/tip:block dark:bg-neutral-100 dark:text-neutral-900 ${
+      className={`pointer-events-none absolute z-40 invisible opacity-0 transition-[opacity,visibility] duration-0 ${side === "top" ? "bottom-full mb-1" : "top-full mt-1"} w-max max-w-64 whitespace-normal rounded bg-neutral-900 px-2 py-1 text-[11px] font-normal leading-snug text-white shadow group-hover/tip:visible group-hover/tip:opacity-100 group-hover/tip:delay-[3000ms] group-focus-within/tip:visible group-focus-within/tip:opacity-100 group-focus-within/tip:delay-[3000ms] dark:bg-neutral-100 dark:text-neutral-900 ${
         align === "right" ? "right-0" : "left-0"
       }`}
     >

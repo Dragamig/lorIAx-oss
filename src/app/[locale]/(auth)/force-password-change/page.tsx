@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { signOut } from "next-auth/react";
+import { signOutAndClearClientData } from "@/lib/offline/clear-client-data";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useTranslations } from "next-intl";
 
 export default function ForcePasswordChangePage() {
   const t = useTranslations("auth.forcePasswordChange");
+  const [currentPassword, setCurrentPassword] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -28,12 +29,12 @@ export default function ForcePasswordChangePage() {
     const res = await fetch("/api/auth/force-reset-password", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password }),
+      body: JSON.stringify({ currentPassword, password }),
     });
     if (res.ok) {
       // La session courante est invalidée côté serveur (rotation post-reset) :
       // on déconnecte proprement et on renvoie vers la connexion avec un message.
-      await signOut({ callbackUrl: "/login?message=password_changed" });
+      await signOutAndClearClientData({ callbackUrl: "/login?message=password_changed" });
       return;
     } else {
       setLoading(false);
@@ -51,6 +52,15 @@ export default function ForcePasswordChangePage() {
             {t("description")}
           </p>
         </div>
+        <Input
+          type="password"
+          placeholder={t("currentPlaceholder")}
+          aria-label={t("currentPlaceholder")}
+          value={currentPassword}
+          onChange={(e) => setCurrentPassword(e.target.value)}
+          autoComplete="current-password"
+          required
+        />
         <Input
           type="password"
           placeholder={t("passwordPlaceholder")}

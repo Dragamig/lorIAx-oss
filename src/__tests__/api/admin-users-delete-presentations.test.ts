@@ -22,7 +22,7 @@ vi.mock("@/lib/auth", () => ({ clearAuthUserStateCache: vi.fn() }));
 vi.mock("@/lib/auth/get-user", () => ({ getSessionUser: async () => ({ id: "admin", globalRole: "super_admin" }) }));
 vi.mock("@/lib/auth/rbac", () => ({ hasGlobalRole: () => true }));
 vi.mock("@/lib/org/get-request-org", () => ({ getRequestOrgId: async () => "org" }));
-vi.mock("@/lib/org/org-members", () => ({ getOrgMemberIds: async () => ["victim"] }));
+vi.mock("@/lib/org/org-members", () => ({ getOrgMemberIds: async () => ["00000068-0000-4000-8000-000000000068"] }));
 vi.mock("@/lib/databases/view-cleanup", () => ({
   deletePersonalViewsOf: vi.fn(async () => { calls.push("personal-views"); }),
 }));
@@ -36,7 +36,7 @@ describe("DELETE /api/admin/users : présentations (I2)", () => {
   beforeEach(() => { calls.length = 0; });
 
   it("réattribue presentations.created_by (modèles semés compris) avant de supprimer le compte", async () => {
-    const res = await DELETE(new NextRequest("http://x/api/admin/users", { method: "DELETE", body: JSON.stringify({ id: "victim" }) }));
+    const res = await DELETE(new NextRequest("http://x/api/admin/users", { method: "DELETE", body: JSON.stringify({ id: "00000068-0000-4000-8000-000000000068" }) }));
     expect(res.status).toBe(200);
     const iPres = calls.findIndex((c) => c.includes("presentations") && c.includes("created_by") && c.includes("SET"));
     expect(iPres).toBeGreaterThanOrEqual(0);

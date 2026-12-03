@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Tooltip } from "@base-ui/react/tooltip";
+import { TOOLTIP_DELAY_MS } from "@/lib/ui/tooltip-delay";
 import { Columns3, GripVertical, Lock, Search, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -25,7 +26,7 @@ import { COLUMN_TYPE_ICONS } from "./constants";
 function Tip({ label, kbd, children }: { label: string; kbd?: string; children: React.ReactElement }) {
   return (
     <Tooltip.Root>
-      <Tooltip.Trigger render={children} />
+      <Tooltip.Trigger delay={TOOLTIP_DELAY_MS} render={children} />
       <Tooltip.Portal>
         <Tooltip.Positioner sideOffset={6} className="z-[70]">
           <Tooltip.Popup className="flex items-center gap-2 rounded-md bg-foreground px-2 py-1 text-xs text-background shadow-md">
@@ -176,7 +177,7 @@ export function DatabaseDisplayControls({
   const items = order.filter((id) => !term || (byId.get(id)?.name ?? "").toLowerCase().includes(term));
 
   return (
-    <Tooltip.Provider delay={300}>
+    <Tooltip.Provider delay={TOOLTIP_DELAY_MS}>
       <div
         ref={rootRef}
         className="flex items-center gap-1"

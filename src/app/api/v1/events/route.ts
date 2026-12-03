@@ -1,3 +1,5 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { calendarEvents } from "@/lib/db/schema";
@@ -72,6 +74,27 @@ export async function GET(request: NextRequest) {
   return apiSuccess(events);
 }
 
+const isoDate = z.union([
+  z.string().refine((v) => !Number.isNaN(Date.parse(v)), "date invalide"),
+  z.number().finite(),
+]);
+
+const createEventSchema = z
+  .object({
+    calendarId: z.string().uuid(),
+    title: z.string().min(1).max(500),
+    startAt: isoDate,
+    endAt: isoDate,
+    allDay: z.boolean().optional(),
+    description: z.string().max(20000).nullish(),
+    location: z.string().max(1000).nullish(),
+    recurrenceRule: z.string().max(1000).nullish(),
+    status: z.enum(["confirmed", "tentative", "cancelled"]).optional(),
+    visibility: z.enum(["public", "private", "confidential"]).optional(),
+    color: z.string().max(32).nullish(),
+  });
+// Contrat v1 : les clés inconnues sont ignorées (pas de .strict()).
+
 export async function POST(request: NextRequest) {
   const auth = await authenticateApiRequest(request);
   if ("error" in auth) return auth.error;
@@ -82,12 +105,9 @@ export async function POST(request: NextRequest) {
     return apiError("Scope calendars:write requis", 403);
   }
 
-  const body = await request.json();
-  const { calendarId, title, startAt, endAt, ...rest } = body;
-
-  if (!calendarId || !title || !startAt || !endAt) {
-    return apiError("calendarId, title, startAt, endAt requis");
-  }
+  const parsedBody = await parseJson(request, createEventSchema, { envelope: "v1" });
+  if (!parsedBody.ok) return parsedBody.response;
+  const { calendarId, title, startAt, endAt, ...rest } = parsedBody.data;
 
   const { checkCalendarAccess } = await import("@/lib/calendar/permissions");
   // Confiné à l'org de la clé API : pas d'écriture dans le calendrier d'un autre tenant.

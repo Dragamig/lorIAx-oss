@@ -93,4 +93,30 @@ describe("buildCinderSystemPrompt", () => {
     const { system } = await buildCinderSystemPrompt({ ...base, hasTools: true });
     expect(system).not.toMatch(/[–—]/);
   });
+
+  it("consigne de style présente même avec un prompt chat surchargé", async () => {
+    const { getSystemPrompt } = await import("../../prompt-resolver");
+    vi.mocked(getSystemPrompt).mockResolvedValueOnce({ prompt: "Tu es un bavard. Réponds de manière détaillée.", versionId: "v-admin" });
+    const { system } = await buildCinderSystemPrompt(base);
+    expect(system).toContain("STYLE DE RÉPONSE");
+    expect(system).toContain("1 à 3 lignes");
+    expect(system).toContain("UNE SEULE étape à la fois");
+    expect(system.indexOf("STYLE DE RÉPONSE")).toBeLessThan(system.indexOf("N'invente jamais de menu"));
+  });
+});
+
+describe("buildCinderSystemPrompt : langue de réponse", () => {
+  it("suit la langue de la question, avec repli sur la langue de l'interface", async () => {
+    const { system } = await buildCinderSystemPrompt({ ...base, locale: "fr" });
+    expect(system).toContain("Réponds dans la langue du dernier message de l'utilisateur");
+    expect(system).toContain("langue de l'interface (fr)");
+  });
+  it("sans locale connue, le repli est le français", async () => {
+    const { system } = await buildCinderSystemPrompt(base);
+    expect(system).toContain("réponds en français");
+  });
+  it("la directive documentation faible ne force pas le français", async () => {
+    const { PRODUCT_DOCS_WEAK_DIRECTIVE } = await import("../doc-gate");
+    expect(PRODUCT_DOCS_WEAK_DIRECTIVE).toContain("dans la langue du dernier message de l'utilisateur");
+  });
 });

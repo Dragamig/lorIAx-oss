@@ -116,7 +116,7 @@ Un import traite au plus 2 000 réponses ; relancez-le pour la suite. **Annuler 
 - **Sans ce rôle** (membre éditeur de l'espace compris) : l'écran reste consultable. La liste, l'enchaînement des étapes, leurs réglages et l'onglet **Historique** s'affichent, mais **Nouvelle**, **Réglages…**, l'interrupteur d'activation et le bouton du formulaire Tally sont grisés ; leur info-bulle indique le rôle nécessaire et invite à le demander à l'administrateur de l'organisation. Le menu **…** des éléments n'apparaît pas. Le canevas indique **Consultation seule** : ni ajout, ni suppression, ni déplacement d'étape, ni test, ni **Enregistrer le flux**, ni **Rejouer** dans l'historique. L'URL et le secret d'un webhook entrant restent masqués.
 - **Lecteurs de l'espace** : même affichage en consultation seule.
 - **Limites de fréquence** : une exécution par minute et par automatisme, 100 exécutions par heure et par organisation (imports Tally exclus). Au-delà, l'exécution est ignorée. Les tests simulés sont limités à 30 par minute.
-- **Coupure globale** : dans `/admin/automations`, onglet **Configuration**, l'interrupteur **Activation globale** coupe tous les déclencheurs et bloque la création.
+- **Coupure globale** : dans **Administration** > **Modules et services** > **Automatismes** > **Configuration** (`/admin/automations`), l'interrupteur **Activation globale** coupe tous les déclencheurs et bloque la création.
 
 ## Questions fréquentes
 

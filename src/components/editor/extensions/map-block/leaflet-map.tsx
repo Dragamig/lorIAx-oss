@@ -109,9 +109,12 @@ export function LeafletMap({
     mapRef.current = map;
 
     // Fix Leaflet tiles rendering in dynamic containers
-    setTimeout(() => map.invalidateSize(), 100);
+    const invalidateTimer = setTimeout(() => {
+      if (mapRef.current === map) map.invalidateSize();
+    }, 100);
 
     return () => {
+      clearTimeout(invalidateTimer);
       map.remove();
       mapRef.current = null;
     };

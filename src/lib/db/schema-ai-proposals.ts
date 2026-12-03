@@ -1,6 +1,7 @@
 import { pgTable, pgEnum, uuid, varchar, text, integer, jsonb, timestamp, index } from "drizzle-orm/pg-core";
 import { users, userDatabases } from "./schema";
 import { organizations } from "./schema-org";
+import { aiConversations, aiConversationMessages } from "./schema-conversations";
 
 export const aiProposalTypeEnum = pgEnum("ai_proposal_type", [
   "update_rows",
@@ -49,6 +50,8 @@ export const aiProposals = pgTable(
     batchId: uuid("batch_id").notNull().defaultRandom(),
     replacesId: uuid("replaces_id"),
     failureMessage: text("failure_message"),
+    conversationId: uuid("conversation_id").references(() => aiConversations.id, { onDelete: "set null" }),
+    messageId: uuid("message_id").references(() => aiConversationMessages.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     appliedAt: timestamp("applied_at", { withTimezone: true }),
     dismissedAt: timestamp("dismissed_at", { withTimezone: true }),
@@ -58,6 +61,8 @@ export const aiProposals = pgTable(
   (t) => [
     index("idx_ai_proposals_user_status").on(t.userId, t.status),
     index("idx_ai_proposals_expires").on(t.expiresAt),
+    index("idx_ai_proposals_conversation").on(t.conversationId),
+    index("idx_ai_proposals_message").on(t.messageId),
   ],
 );
 

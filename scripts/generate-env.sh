@@ -23,6 +23,7 @@ SETUP_BOOTSTRAP_TOKEN=$(openssl rand -hex 24)
 # Garage exige une clé d'accès au format GK + 24 caractères hexadécimaux.
 S3_ACCESS_KEY="GK$(openssl rand -hex 12)"
 S3_SECRET_KEY=$(openssl rand -hex 32)
+GARAGE_RPC_SECRET=$(openssl rand -hex 32)
 LIVEKIT_API_KEY="API$(openssl rand -hex 6)"
 LIVEKIT_API_SECRET=$(openssl rand -hex 32)
 
@@ -57,6 +58,7 @@ S3_ENDPOINT=garage
 S3_PORT=3900
 S3_ACCESS_KEY=${S3_ACCESS_KEY}
 S3_SECRET_KEY=${S3_SECRET_KEY}
+GARAGE_RPC_SECRET=${GARAGE_RPC_SECRET}
 S3_BUCKET=loriax-files
 S3_REGION=garage
 S3_USE_SSL=false

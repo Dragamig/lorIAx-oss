@@ -181,6 +181,19 @@ describe("PUT /api/admin/backups/config : aller-retour lecture puis écriture", 
     expect(ecrit.s3BackupEndpoint).toBe("s3.acme.tld");
   });
 
+  it("accepte l'envoi de l'écran quand le module est activé (champ `enabled` renvoyé)", async () => {
+    h.getSessionUser.mockResolvedValue(SUPER_ADMIN);
+
+    const lu = await (await GET()).json();
+    const res = await put({
+      s3: { ...lu.s3, enabled: true, s3BackupBucket: "autre-bucket" },
+      schedule: lu.schedule,
+    });
+    expect(res.status).toBe(200);
+    const ecrit = ecritS3();
+    expect(ecrit.s3BackupBucket).toBe("autre-bucket");
+  });
+
   it("conserve la clé secrète quand l'écran envoie une chaîne vide", async () => {
     h.getSessionUser.mockResolvedValue(SUPER_ADMIN);
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { SessionProvider } from "next-auth/react";
+import { SessionExpiryPurge } from "./session-expiry-purge";
 import { AppearanceProvider } from "./appearance-provider";
 import { getClientSlots } from "@/lib/modules/hooks.client";
 import type { ClientLicense } from "@/lib/modules/hooks";
@@ -17,6 +18,7 @@ export function Providers({ children, licenseData }: ProvidersProps) {
   return (
     <ThemeProvider>
       <SessionProvider>
+        <SessionExpiryPurge />
         <LicenseProvider license={licenseData ?? null}>
           <AppearanceProvider>{children}</AppearanceProvider>
         </LicenseProvider>

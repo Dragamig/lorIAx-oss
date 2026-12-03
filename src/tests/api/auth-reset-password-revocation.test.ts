@@ -93,4 +93,19 @@ describe("POST /api/auth/reset-password", () => {
     expect(keyUpdate).toBeDefined();
     expect((keyUpdate!.revokedAt as Date).getTime()).toBeGreaterThanOrEqual(before);
   });
+
+  it("révoque toutes les sessions enregistrées côté serveur (auth_sessions)", async () => {
+    dbState.rows = [
+      [{ id: "reset-3", userId: "user-3", token: "jeton3", usedAt: null }],
+    ];
+
+    const res = await POST(
+      makeRequest({ token: "jeton3", password: "motdepasse-long" }, `192.0.2.${Date.now() % 200}`)
+    );
+    expect(res.status).toBe(200);
+
+    // Une mise à jour revokedAt pour auth_sessions, une pour les clés d'API.
+    const revocations = dbState.updates.filter((u) => "revokedAt" in u);
+    expect(revocations.length).toBeGreaterThanOrEqual(2);
+  });
 });

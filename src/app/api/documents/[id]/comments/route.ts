@@ -1,10 +1,27 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { documentComments, users, documents } from "@/lib/db/schema";
-import { eq, asc } from "drizzle-orm";
+import { eq, and, asc } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { checkDocumentViewAccess, checkDocumentEditAccess } from "@/lib/auth/check-access";
 import { createNotification } from "@/lib/notifications";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
+
+const createCommentSchema = z
+  .object({
+    content: z.string().trim().min(1).max(20000),
+    parentId: z.string().uuid().nullish(),
+  })
+  .strict();
+const patchCommentSchema = z
+  .object({
+    commentId: z.string().uuid(),
+    content: z.string().max(20000).optional(),
+    resolved: z.boolean().optional(),
+  })
+  .strict();
+const deleteCommentSchema = z.object({ commentId: z.string().uuid() }).strict();
 
 export async function GET(
   _request: NextRequest,
@@ -79,16 +96,22 @@ export async function POST(
   const canViewForPost = await checkDocumentViewAccess(user, docForPost.spaceId, documentId);
   if (!canViewForPost) return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
 
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "JSON invalide" }, { status: 400 });
-  }
-  const { content, parentId } = body;
+  const parsedBody = await parseJson(request, createCommentSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { content, parentId } = parsedBody.data;
 
-  if (!content || typeof content !== "string" || !content.trim()) {
-    return NextResponse.json({ error: "Contenu requis" }, { status: 400 });
+  // Le fil parent doit appartenir à CE document : sinon la réponse notifierait
+  // l'auteur d'un commentaire d'un autre document (autre organisation comprise)
+  // avec un texte choisi par l'appelant.
+  let parentAuthorId: string | null = null;
+  if (parentId) {
+    const [parent] = await db
+      .select({ userId: documentComments.userId })
+      .from(documentComments)
+      .where(and(eq(documentComments.id, parentId), eq(documentComments.documentId, documentId)))
+      .limit(1);
+    if (!parent) return NextResponse.json({ error: "Commentaire parent introuvable" }, { status: 404 });
+    parentAuthorId = parent.userId;
   }
 
   const [comment] = await db
@@ -108,24 +131,16 @@ export async function POST(
     .where(eq(documents.id, documentId))
     .limit(1);
 
-  if (parentId) {
+  if (parentAuthorId) {
     // Reply → notifier l'auteur du commentaire parent
-    const [parentComment] = await db
-      .select({ userId: documentComments.userId })
-      .from(documentComments)
-      .where(eq(documentComments.id, parentId))
-      .limit(1);
-
-    if (parentComment) {
-      await createNotification({
-        userId: parentComment.userId,
-        type: "reply",
-        title: `${user.name} a répondu à votre commentaire`,
-        message: content.trim().slice(0, 200),
-        documentId,
-        actorId: user.id,
-      });
-    }
+    await createNotification({
+      userId: parentAuthorId,
+      type: "reply",
+      title: `${user.name} a répondu à votre commentaire`,
+      message: content.trim().slice(0, 200),
+      documentId,
+      actorId: user.id,
+    });
   }
 
   if (doc && doc.createdBy !== user.id) {
@@ -145,24 +160,22 @@ export async function POST(
 
 export async function PATCH(
   request: NextRequest,
-  { params: _params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
   }
 
-  const body = await request.json();
-  const { commentId, content, resolved } = body;
-
-  if (!commentId) {
-    return NextResponse.json({ error: "commentId requis" }, { status: 400 });
-  }
+  const parsedBody = await parseJson(request, patchCommentSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { commentId, content, resolved } = parsedBody.data;
+  const { id: documentId } = await params;
 
   const [existing] = await db
     .select()
     .from(documentComments)
-    .where(eq(documentComments.id, commentId))
+    .where(and(eq(documentComments.id, commentId), eq(documentComments.documentId, documentId)))
     .limit(1);
 
   if (!existing) {
@@ -190,31 +203,32 @@ export async function PATCH(
     updates.resolved = resolved;
   }
 
-  await db.update(documentComments).set(updates).where(eq(documentComments.id, commentId));
+  await db
+    .update(documentComments)
+    .set(updates)
+    .where(and(eq(documentComments.id, commentId), eq(documentComments.documentId, documentId)));
 
   return NextResponse.json({ success: true });
 }
 
 export async function DELETE(
   request: NextRequest,
-  { params: _params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
   }
 
-  const body = await request.json();
-  const { commentId } = body;
-
-  if (!commentId) {
-    return NextResponse.json({ error: "commentId requis" }, { status: 400 });
-  }
+  const parsedBody = await parseJson(request, deleteCommentSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { commentId } = parsedBody.data;
+  const { id: documentId } = await params;
 
   const [existing] = await db
     .select()
     .from(documentComments)
-    .where(eq(documentComments.id, commentId))
+    .where(and(eq(documentComments.id, commentId), eq(documentComments.documentId, documentId)))
     .limit(1);
 
   if (!existing) {
@@ -244,7 +258,9 @@ export async function DELETE(
     }
   }
 
-  await db.delete(documentComments).where(eq(documentComments.id, commentId));
+  await db
+    .delete(documentComments)
+    .where(and(eq(documentComments.id, commentId), eq(documentComments.documentId, documentId)));
 
   return NextResponse.json({ success: true });
 }

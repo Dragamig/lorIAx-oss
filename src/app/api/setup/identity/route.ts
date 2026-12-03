@@ -3,20 +3,27 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { systemSettings } from "@/lib/db/schema";
 import { guardSetupRoute } from "@/lib/setup/guards";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
+
+const identitySchema = z
+  .object({
+    name: z.string().max(255),
+    description: z.string().max(5000).nullish(),
+    logoUrl: z.string().max(2048).nullish(),
+    faviconUrl: z.string().max(2048).nullish(),
+  })
+  .strict();
 
 export async function POST(request: NextRequest) {
   const blocked = await guardSetupRoute(request);
   if (blocked) return blocked;
 
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
-  const { name, description, logoUrl, faviconUrl } = body;
+  const parsedBody = await parseJson(request, identitySchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { name, description, logoUrl, faviconUrl } = parsedBody.data;
 
-  if (!name || typeof name !== "string" || !name.trim()) {
+  if (!name.trim()) {
     return NextResponse.json(
       { error: "Le nom de l'organisation est obligatoire" },
       { status: 400 }

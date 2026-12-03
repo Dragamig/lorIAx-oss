@@ -553,7 +553,9 @@ export function LibraryPage({ isAdmin = false, canWrite = true, userId }: { isAd
           closeUpload()
         }}
       />
-      <UploadTray queue={queue} hidden={uploadOpen} onOpen={() => setUploadOpen(true)} onMutated={refreshAll} />
+      <UploadTray queue={queue} hidden={uploadOpen} onOpen={() => setUploadOpen(true)} onMutated={refreshAll}
+        onOpenFolder={(id) => setFilters({ view: "all", folderId: id, tagIds: [] })}
+      />
     </>
   )
 }

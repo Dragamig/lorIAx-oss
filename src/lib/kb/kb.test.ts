@@ -85,13 +85,13 @@ describe("chunkMarkdown", () => {
 });
 
 describe("kbFetchLimit", () => {
-  it("plafonne le sur-echantillonnage a dix, sous le plafond generique de 40", () => {
-    // Sans plafond specifique a la KB, fetchLimitForRerank(5) rendrait 20.
-    expect(kbFetchLimit(5)).toBe(10);
+  it("plafonne le sur-echantillonnage a vingt, sous le plafond generique de 40", () => {
+    // Calibration du 30/11/2026 : le plafond KB est a 20.
+    expect(kbFetchLimit(5)).toBe(20);
   });
 
   it("ne descend jamais sous la limite demandee", () => {
-    expect(kbFetchLimit(15)).toBe(15);
+    expect(kbFetchLimit(25)).toBe(25);
   });
 });
 

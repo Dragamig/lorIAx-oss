@@ -5,6 +5,10 @@ import { users } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { hasGlobalRole } from "@/lib/auth/rbac";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
+
+const verifyPasswordSchema = z.object({ password: z.string().min(1).max(1000) }).strict();
 
 export async function POST(req: NextRequest) {
   const sessionUser = await getSessionUser();
@@ -12,7 +16,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
   }
 
-  const { password } = await req.json();
+  const parsedBody = await parseJson(req, verifyPasswordSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { password } = parsedBody.data;
   if (!password || typeof password !== "string") {
     return NextResponse.json({ error: "Mot de passe requis" }, { status: 400 });
   }

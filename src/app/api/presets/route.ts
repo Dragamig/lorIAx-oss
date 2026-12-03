@@ -1,3 +1,5 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { db } from "@/lib/db";
@@ -90,6 +92,24 @@ export async function GET() {
   return NextResponse.json(presets);
 }
 
+const sharePresetSchema = z
+  .object({
+    name: z.string().min(1).max(200),
+    description: z.string().max(1000).nullish(),
+    config: z
+      .object({
+        accentColor: z.string().max(64).optional(),
+        editorFont: z.string().max(64).optional(),
+        editorBackground: z.string().max(64).optional(),
+        contentWidth: z.string().max(64).optional(),
+        fontSize: z.string().max(64).optional(),
+      })
+      .strict(),
+  })
+  .strict();
+
+const deletePresetSchema = z.object({ id: z.string().uuid() }).strict();
+
 // POST — share a preset
 export async function POST(req: NextRequest) {
   const user = await getSessionUser();
@@ -100,17 +120,9 @@ export async function POST(req: NextRequest) {
   const scope = await resolveOrgScope(user);
   if (!scope) return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
 
-  let body;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "JSON invalide" }, { status: 400 });
-  }
-  const { name, description, config } = body;
-
-  if (!name || !config) {
-    return NextResponse.json({ error: "Nom et configuration requis" }, { status: 400 });
-  }
+  const parsedBody = await parseJson(req, sharePresetSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { name, description, config } = parsedBody.data;
 
   const [preset] = await db
     .insert(sharedPresets)
@@ -135,10 +147,9 @@ export async function DELETE(req: NextRequest) {
   const scope = await resolveOrgScope(user);
   if (!scope) return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
 
-  const { id } = await req.json();
-  if (!id) {
-    return NextResponse.json({ error: "ID requis" }, { status: 400 });
-  }
+  const parsedBody = await parseJson(req, deletePresetSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { id } = parsedBody.data;
 
   // Only allow deleting own presets (or admin)
   const [existing] = await db

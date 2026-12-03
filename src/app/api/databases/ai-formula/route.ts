@@ -1,3 +1,4 @@
+import { parseJson } from "@/lib/api/parse-json";
 import { NextRequest, NextResponse } from "next/server";
 import { generateObject } from "ai";
 import { z } from "zod";
@@ -45,6 +46,10 @@ function isAIConfigured(): boolean {
   return false;
 }
 
+const formulaRequestSchema = z
+  .object({ databaseId: z.string().uuid(), prompt: z.string().max(5000) })
+  .strict();
+
 export async function POST(request: NextRequest) {
   if (!isAIConfigured()) {
     return NextResponse.json(
@@ -53,9 +58,10 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const body = await request.json().catch(() => ({}));
-  const databaseId = String(body?.databaseId ?? "");
-  const prompt = String(body?.prompt ?? "").trim();
+  const parsedBody = await parseJson(request, formulaRequestSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const databaseId = parsedBody.data.databaseId;
+  const prompt = parsedBody.data.prompt.trim();
 
   if (!databaseId) {
     return NextResponse.json({ error: "databaseId requis" }, { status: 400 });

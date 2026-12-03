@@ -7,6 +7,10 @@ import { eq, and } from "drizzle-orm";
 import { runBackupAsync } from "@/lib/backup/runner";
 import { auditLog } from "@/lib/audit/log";
 import { getClientIp } from "@/lib/rate-limit";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
+
+const triggerSchema = z.object({ type: z.enum(["client", "technical", "full"]) }).strict();
 
 export async function POST(request: NextRequest) {
   const user = await getSessionUser();
@@ -20,8 +24,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const body = await request.json();
-  const type = body.type;
+  const parsed = await parseJson(request, triggerSchema);
+  if (!parsed.ok) return parsed.response;
+  const type = parsed.data.type;
 
   if (!type || !["client", "technical", "full"].includes(type)) {
     return NextResponse.json(

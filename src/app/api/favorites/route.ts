@@ -1,3 +1,5 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import {
@@ -459,18 +461,17 @@ export async function GET() {
 
 // ─── POST /api/favorites ───────────────────────────────────────────────────────
 
+const addFavoriteSchema = z
+  .object({ entityType: z.string().max(50), entityId: z.string().max(64) })
+  .strict();
+
 export async function POST(request: NextRequest) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
 
-  let body: { entityType?: string; entityId?: string };
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Corps de requête invalide" }, { status: 400 });
-  }
-
-  const { entityType, entityId } = body;
+  const parsedBody = await parseJson(request, addFavoriteSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { entityType, entityId } = parsedBody.data;
 
   if (
     !entityType ||

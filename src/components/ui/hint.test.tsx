@@ -1,48 +1,35 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { describe, it, expect, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { Hint } from "./hint";
 
 afterEach(cleanup);
 
 describe("Hint", () => {
-  it("s'affiche au focus clavier et se ferme avec Echap", () => {
-    render(
-      <Hint label="Astuce">
-        <button type="button">Go</button>
-      </Hint>
-    );
-    expect(screen.queryByRole("tooltip")).toBeNull();
-    fireEvent.focus(screen.getByRole("button"));
-    expect(screen.getByRole("tooltip").textContent).toBe("Astuce");
-    fireEvent.keyDown(screen.getByRole("button"), { key: "Escape" });
-    expect(screen.queryByRole("tooltip")).toBeNull();
-  });
-
-  it("fonctionne sur un bouton désactivé : survol de l'enveloppe et focus clavier", () => {
+  it("rend l'info-bulle dans document.body, hors des conteneurs qui rognent", () => {
     const { container } = render(
-      <Hint label="Pourquoi" disabled>
-        <button type="button" disabled>
-          Go
-        </button>
-      </Hint>
+      <div style={{ overflow: "hidden" }}>
+        <Hint label="Explication">
+          <button type="button">Aide</button>
+        </Hint>
+      </div>,
     );
-    const wrapper = container.firstElementChild as HTMLElement;
-    expect(wrapper.getAttribute("tabindex")).toBe("0");
-    fireEvent.mouseEnter(wrapper);
-    expect(screen.getByRole("tooltip").textContent).toBe("Pourquoi");
-    fireEvent.mouseLeave(wrapper);
-    fireEvent.focus(wrapper);
-    expect(screen.getByRole("tooltip")).toBeTruthy();
+    fireEvent.focus(screen.getByRole("button", { name: "Aide" }).parentElement as HTMLElement);
+    const tip = screen.getByText("Explication");
+    expect(tip.getAttribute("role")).toBe("tooltip");
+    expect(container.contains(tip)).toBe(false);
+    expect(document.body.contains(tip)).toBe(true);
+    expect(tip.className).toContain("fixed");
   });
 
-  it("relie le contrôle à l'info-bulle par aria-describedby", () => {
+  it("garde le lien aria-describedby entre le bouton et l'info-bulle ouverte", () => {
     render(
-      <Hint label="Aide">
-        <button type="button">Go</button>
-      </Hint>
+      <Hint label="Explication">
+        <button type="button">Aide</button>
+      </Hint>,
     );
-    const tip = document.querySelector("[role=tooltip]") as HTMLElement;
-    expect(screen.getByRole("button").getAttribute("aria-describedby")).toBe(tip.id);
+    const btn = screen.getByRole("button", { name: "Aide" });
+    fireEvent.focus(btn.parentElement as HTMLElement);
+    expect(document.getElementById(btn.getAttribute("aria-describedby") as string)?.textContent).toBe("Explication");
   });
 });

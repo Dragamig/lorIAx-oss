@@ -42,7 +42,7 @@ export function IconButton({
       </button>
       <span
         role="tooltip"
-        className="pointer-events-none absolute bottom-full right-0 z-30 mb-1 hidden whitespace-nowrap rounded bg-neutral-900 px-2 py-1 text-[11px] text-white shadow group-hover/tip:block group-focus-within/tip:block dark:bg-neutral-100 dark:text-neutral-900"
+        className="pointer-events-none absolute bottom-full right-0 z-30 mb-1 invisible opacity-0 transition-[opacity,visibility] duration-0 whitespace-nowrap rounded bg-neutral-900 px-2 py-1 text-[11px] text-white shadow group-hover/tip:visible group-hover/tip:opacity-100 group-hover/tip:delay-[3000ms] group-focus-within/tip:visible group-focus-within/tip:opacity-100 group-focus-within/tip:delay-[3000ms] dark:bg-neutral-100 dark:text-neutral-900"
       >
         {tip}
       </span>

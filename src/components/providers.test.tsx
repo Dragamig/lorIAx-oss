@@ -4,6 +4,7 @@ import { render, screen, cleanup } from "@testing-library/react";
 import type { ReactNode } from "react";
 
 vi.mock("@/lib/modules/hooks.client.generated", () => ({ registerIncludedModuleHooks: () => {} }));
+vi.mock("./session-expiry-purge", () => ({ SessionExpiryPurge: () => null }));
 vi.mock("next-auth/react", () => ({ SessionProvider: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock("@/contexts/theme-context", () => ({ ThemeProvider: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock("./appearance-provider", () => ({ AppearanceProvider: ({ children }: { children: ReactNode }) => <>{children}</> }));

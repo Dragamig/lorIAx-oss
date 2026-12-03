@@ -1,17 +1,11 @@
 import { fileTypeFromBuffer } from "file-type";
 
 import { validateSvg } from "@/lib/images/validate-upload";
+import { ALLOWED_EXTENSIONS } from "./allowed-extensions";
+import { sanitizeFilename } from "./sanitize-filename";
 import { MAX_UPLOAD_BYTES, VIDEO_MAX_UPLOAD_BYTES } from "./upload-limits";
 
-export { MAX_UPLOAD_BYTES, VIDEO_MAX_UPLOAD_BYTES };
-
-const ALLOWED_EXTENSIONS = new Set([
-  "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp",
-  "txt", "csv", "json", "xml", "yaml", "yml", "md",
-  "png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico",
-  "mp4", "webm", "mp3", "wav", "ogg",
-  "zip", "tar", "gz",
-]);
+export { MAX_UPLOAD_BYTES, VIDEO_MAX_UPLOAD_BYTES, sanitizeFilename };
 
 // Extensions texte que file-type ne peut pas détecter (pas de magic bytes)
 const TEXT_EXTENSIONS = new Set(["txt", "csv", "json", "xml", "yaml", "yml", "md", "svg"]);
@@ -35,18 +29,6 @@ const TEXT_MIME_BY_EXT: Record<string, string> = {
 export function establishedTypeOf(file: { name: string; type: string }): string {
   const ext = file.name.split(".").pop()?.toLowerCase() || "";
   return TEXT_MIME_BY_EXT[ext] ?? file.type;
-}
-
-/** SEC-06 : empêche le path traversal et les caractères problématiques. */
-export function sanitizeFilename(name: string): string {
-  return (
-    name
-      .replace(/\.\.\//g, "")
-      .replace(/\.\.\\/g, "")
-      .replace(/[<>:"/\\|?*\x00-\x1F]/g, "_")
-      .slice(0, 255)
-      .replace(/^\.+/, "") || "fichier"
-  );
 }
 
 /** Profil du banc de montage vidéo : règles historiques de /api/video/upload. */

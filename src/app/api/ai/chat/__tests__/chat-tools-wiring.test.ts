@@ -23,6 +23,7 @@ vi.mock("@/lib/ai/provider-resolver", () => ({
   getLanguageModelForUsageInOrg: h.plain,
   getLanguageModelForUsageWithFallbackInOrg: h.withFallback,
   isAnyAIProviderConfigured: vi.fn(async () => true),
+  resolveProviderLocalityInOrg: vi.fn(async () => "local"),
 }));
 vi.mock("@/lib/org/get-request-org", () => ({ getRequestOrgId: vi.fn(async () => h.orgId) }));
 vi.mock("@/lib/ai/quota-checker", () => ({ checkQuota: vi.fn(async () => ({ allowed: true })) }));

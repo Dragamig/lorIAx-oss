@@ -7,6 +7,7 @@ import { ReactNodeViewRenderer, NodeViewWrapper } from "@tiptap/react";
 import { Calendar as CalIcon, Clock } from "lucide-react";
 import dynamic from "next/dynamic";
 import type { Calendar, CalendarEvent } from "@/types";
+import { useDelayedTooltip } from "@/lib/ui/use-delayed-tooltip";
 
 const EventFormDialog = dynamic(
   () => import("@/components/calendar/event-form-dialog"),
@@ -32,7 +33,7 @@ function EventInlineView({
   updateAttributes,
 }: Pick<NodeViewProps, "node" | "updateAttributes">) {
   const { eventId, title, startAt, color } = node.attrs;
-  const [showTooltip, setShowTooltip] = useState(false);
+  const { open: showTooltip, handlers: tipHandlers } = useDelayedTooltip();
   const [showEditDialog, setShowEditDialog] = useState(false);
   const [calendars, setCalendars] = useState<Calendar[]>([]);
   const [fullEvent, setFullEvent] = useState<CalendarEvent | null>(null);
@@ -63,7 +64,7 @@ function EventInlineView({
   // Open edit dialog on double-click
   const handleDoubleClick = useCallback(async () => {
     if (!eventId) return;
-    setShowTooltip(false);
+    tipHandlers.onMouseLeave();
 
     // Fetch full event data + calendars in parallel
     const [eventRes, calRes] = await Promise.all([
@@ -76,7 +77,7 @@ function EventInlineView({
       setCalendars(calRes);
       setShowEditDialog(true);
     }
-  }, [eventId]);
+  }, [eventId, tipHandlers]);
 
   // Save event updates
   const handleSave = useCallback(
@@ -140,8 +141,8 @@ function EventInlineView({
           color: displayColor,
           border: `1px solid ${displayColor}30`,
         }}
-        onMouseEnter={() => setShowTooltip(true)}
-        onMouseLeave={() => setShowTooltip(false)}
+        onMouseEnter={tipHandlers.onMouseEnter}
+        onMouseLeave={tipHandlers.onMouseLeave}
         onDoubleClick={handleDoubleClick}
       >
         <CalIcon className="h-3 w-3" />

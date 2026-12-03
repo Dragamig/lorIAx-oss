@@ -91,11 +91,11 @@ describe("insertLibraryImages", () => {
 
 describe("WhiteboardLibraryButton", () => {
   it("le bouton a icône, aria-label et info-bulle", () => {
-    const { container } = render(<WhiteboardLibraryButton getApi={() => null} spaceId={null} />)
+    render(<WhiteboardLibraryButton getApi={() => null} spaceId={null} />)
     const btn = screen.getByRole("button", { name: "insertImage" })
     expect(btn.querySelector("svg")).not.toBeNull()
     fireEvent.focus(btn.parentElement as HTMLElement)
-    expect(container.querySelector('[role="tooltip"]')?.textContent).toBe("insertImage")
+    expect(document.body.querySelector('[role="tooltip"]:not([hidden])')?.textContent).toBe("insertImage")
   })
 
   it("le picker s'ouvre au clic", () => {

@@ -6,7 +6,11 @@ import { db } from "@/lib/db";
 import { kbChunks } from "@/lib/db/schema";
 import { generateEmbedding, isEmbeddingConfiguredAsync } from "@/lib/ai/embeddings";
 import { getActiveEmbeddingDimension } from "@/lib/ai/embedding-dimensions";
-import { rerankCandidates, fetchLimitForRerank } from "@/lib/ai/rerank";
+import {
+  rerankCandidatesScored,
+  fetchLimitForRerank,
+  type ScoredItem,
+} from "@/lib/ai/rerank";
 import { instanceProviderScope } from "@/lib/ai/provider-resolver";
 import logger from "@/lib/logger";
 
@@ -154,6 +158,26 @@ export interface KbSearchResult {
   title: string | null;
   chunkText: string;
   score: number;
+  /** Score du reranker, `null` si non reclassé ou absent de la réponse. */
+  rerankScore: number | null;
+  /**
+   * Moyenne des cosinus de TOUS les candidats récupérés, avant troncature à
+   * `topN`. `null` sur le chemin ILIKE (aucun cosinus).
+   */
+  candidateMeanScore: number | null;
+}
+
+type KbHit = Omit<KbSearchResult, "rerankScore" | "candidateMeanScore">;
+
+function toKbResults(
+  scored: ScoredItem<KbHit>[],
+  candidateMeanScore: number | null
+): KbSearchResult[] {
+  return scored.map(({ item, score }) => ({
+    ...item,
+    rerankScore: score,
+    candidateMeanScore,
+  }));
 }
 
 /**
@@ -164,15 +188,19 @@ export interface KbSearchResult {
  * champ `score` : après reclassement, l'ORDRE des lignes reflète la
  * pertinence du reranker mais `score` reste le score vectoriel d'origine (ou
  * 0 dans le repli ILIKE), il n'est plus cohérent avec cet ordre. Aucun
- * appelant ne doit retrier dessus.
+ * appelant ne doit retrier dessus. `rerankScore` porte le score du reranker
+ * et `candidateMeanScore` la moyenne des cosinus de tous les candidats.
  */
 /**
  * Plafond de sur-echantillonnage propre a la KB d'aide : les passages KB
  * pesant jusqu'a 1500 caracteres, suivre le plafond generique (jusqu'a 40)
  * enverrait jusqu'a 30000 caracteres au fournisseur pour une seule question,
- * on retient donc un compromis cout/qualite plus bas ici.
+ * on retient donc un compromis cout/qualite plus bas ici. Valeur portee de
+ * 10 a 20 (calibration de la mesure du 30/11/2026) : la moyenne des cosinus
+ * des candidats sert a la detection de documentation et demande un
+ * echantillon plus large.
  */
-const KB_OVERSAMPLE_CAP = 10;
+const KB_OVERSAMPLE_CAP = 20;
 
 /** Limite SQL a utiliser pour la KB, plafonnee a `KB_OVERSAMPLE_CAP` sans jamais descendre sous `limit`. */
 export function kbFetchLimit(limit: number): number {
@@ -211,7 +239,13 @@ export async function searchKb(
         score: Number(r.score),
       }));
 
-      return rerankCandidates(query, hits, {
+      // Moyenne calculée avant le reranker et la troncature à `limit`.
+      const candidateMeanScore =
+        hits.length > 0
+          ? hits.reduce((sum, h) => sum + h.score, 0) / hits.length
+          : null;
+
+      const reranked = await rerankCandidatesScored(query, hits, {
         getText: (hit) => hit.chunkText,
         topN: limit,
         surface: "help",
@@ -222,6 +256,7 @@ export async function searchKb(
         // d'un champ omis.
         organizationId: await instanceProviderScope(),
       });
+      return toKbResults(reranked.items, candidateMeanScore);
     } catch (error) {
       logger.error({ err: error }, "Erreur recherche sémantique KB — fallback ILIKE");
     }
@@ -265,7 +300,7 @@ async function searchKbFallback(
 
     // Repli textuel : les lignes ne portent aucun ordre de pertinence
     // (score forcé à 0), le reclassement est donc le seul tri disponible.
-    return rerankCandidates(query, hits, {
+    const reranked = await rerankCandidatesScored(query, hits, {
       getText: (hit) => hit.chunkText,
       topN: limit,
       surface: "help",
@@ -274,6 +309,7 @@ async function searchKbFallback(
       // ressource d'instance.
       organizationId: await instanceProviderScope(),
     });
+    return toKbResults(reranked.items, null);
   } catch (error) {
     logger.error({ err: error }, "Erreur recherche KB (fallback)");
     return [];

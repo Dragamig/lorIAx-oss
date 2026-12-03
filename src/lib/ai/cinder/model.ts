@@ -1,4 +1,5 @@
 import type { LanguageModel } from "ai";
+import type { ProviderLocality } from "@/lib/ai/classification-policy";
 import {
   getLanguageModelForUsageInOrg,
   getLanguageModelForUsageWithFallbackInOrg,
@@ -9,6 +10,8 @@ export type CinderModel = {
   providerId: string | null;
   model: string;
   usageType: "chat" | "chat_database_actions";
+  /** Nature du fournisseur réellement appelé (plafond de classification). */
+  locality: ProviderLocality;
 };
 
 /**
@@ -33,5 +36,6 @@ export async function resolveCinderModel(input: {
     providerId: resolved.providerId ?? null,
     model: resolved.model,
     usageType,
+    locality: "locality" in resolved && resolved.locality === "local" ? "local" : "cloud",
   };
 }

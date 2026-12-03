@@ -4,6 +4,29 @@ import { aiPromptVersions } from "@/lib/db/schema-ai";
 import { eq, desc, sql } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { hasGlobalRole } from "@/lib/auth/rbac";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
+
+const versionVariableSchema = z
+  .object({ name: z.string().max(100), description: z.string().max(2000).optional() })
+  .strict();
+const createVersionSchema = z
+  .object({
+    systemPrompt: z.string().min(1).max(200_000),
+    userPromptTemplate: z.string().max(200_000).nullish(),
+    variables: z.array(versionVariableSchema).max(100).nullish(),
+    changeNote: z.string().min(1).max(2000),
+    isActive: z.boolean().optional(),
+    trafficPercentage: z.number().int().min(0).max(100).optional(),
+  })
+  .strict();
+const patchVersionSchema = z
+  .object({
+    versionId: z.string().uuid(),
+    isActive: z.boolean().optional(),
+    trafficPercentage: z.number().int().min(0).max(100).optional(),
+  })
+  .strict();
 
 export async function GET(
   _request: NextRequest,
@@ -35,7 +58,8 @@ export async function POST(
   }
 
   const { id } = await params;
-  const body = await request.json();
+  const parsedBody = await parseJson(request, createVersionSchema);
+  if (!parsedBody.ok) return parsedBody.response;
   const {
     systemPrompt,
     userPromptTemplate,
@@ -43,7 +67,7 @@ export async function POST(
     changeNote,
     isActive,
     trafficPercentage,
-  } = body;
+  } = parsedBody.data;
 
   if (!systemPrompt || !changeNote) {
     return NextResponse.json(
@@ -90,8 +114,9 @@ export async function PATCH(
   }
 
   await params; // consume params
-  const body = await request.json();
-  const { versionId, isActive, trafficPercentage } = body;
+  const parsedPatch = await parseJson(request, patchVersionSchema);
+  if (!parsedPatch.ok) return parsedPatch.response;
+  const { versionId, isActive, trafficPercentage } = parsedPatch.data;
 
   if (!versionId) {
     return NextResponse.json({ error: "versionId requis" }, { status: 400 });

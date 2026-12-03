@@ -16,6 +16,13 @@ import { auditLog } from "@/lib/audit/log";
 import { getClientIp } from "@/lib/rate-limit";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
+import { safeErrorResponse } from "@/lib/api/safe-error";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
+
+const restoreSchema = z
+  .object({ jobId: z.string().uuid(), confirmPassword: z.string().min(1).max(1000) })
+  .strict();
 
 export async function POST(request: NextRequest) {
   const user = await getSessionUser();
@@ -29,8 +36,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const body = await request.json();
-  const { jobId, confirmPassword } = body;
+  const parsedBody = await parseJson(request, restoreSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { jobId, confirmPassword } = parsedBody.data;
 
   if (!jobId || !confirmPassword) {
     return NextResponse.json(
@@ -170,8 +178,7 @@ export async function POST(request: NextRequest) {
       warnings: exitCode === 1 ? stderr.slice(0, 500) : undefined,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Erreur inconnue";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return safeErrorResponse(err, { context: "backup-restore" });
   } finally {
     try {
       rmSync(tempDir, { recursive: true, force: true });

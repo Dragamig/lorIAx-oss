@@ -2,6 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { hasGlobalRole, INSTANCE_ADMIN_ONLY_MESSAGE } from "@/lib/auth/rbac";
 import { detectModels } from "@/lib/ai/detect-models";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
+
+const modelsSchema = z
+  .object({
+    apiBaseUrl: z.string().max(2000).nullish(),
+    apiKey: z.string().max(5000).nullish(),
+    connectorType: z.string().max(64).nullish(),
+  })
+  .strict();
 
 /**
  * Détection de modèles sur une URL et une clé d'API fournies dans le CORPS de
@@ -20,7 +30,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { apiBaseUrl, apiKey, connectorType } = await request.json();
+  const parsed = await parseJson(request, modelsSchema);
+  if (!parsed.ok) return parsed.response;
+  const { apiBaseUrl, apiKey, connectorType } = parsed.data;
 
   const result = await detectModels({ connectorType, apiBaseUrl, apiKey });
 

@@ -21,6 +21,8 @@ import {
   resetQuota,
 } from "@/lib/rate-limit";
 import { hasScope, type ApiKeyScope } from "@/lib/auth/api-key";
+import { hasVerifiedFactor } from "@/lib/auth/mfa/service";
+import { isMfaRequiredRole } from "@/lib/auth/mfa/policy";
 import type { SessionUser, UserCapability } from "@/types";
 import crypto from "crypto";
 
@@ -177,6 +179,20 @@ async function resetCalDavQuota(identity: string, ip: string | null): Promise<vo
 }
 
 /**
+ * Le compte est protégé par un second facteur (ou y est soumis par son rôle) :
+ * le mot de passe seul ne suffit plus en CalDAV, une clé d'API doit servir de
+ * mot de passe (ASVS V6.3.3).
+ */
+export class CalDavApiKeyRequiredError extends Error {
+  constructor() {
+    super(
+      "Ce compte utilise l'authentification à deux facteurs : en CalDAV, saisissez une clé d'API avec la permission calendrier à la place du mot de passe.",
+    );
+    this.name = "CalDavApiKeyRequiredError";
+  }
+}
+
+/**
  * Authentification de la voie CalDAV, en authentification basique ou par clé
  * d'API.
  *
@@ -212,6 +228,13 @@ export async function authenticateCalDAV(
     const password = decoded.slice(separator + 1);
     if (!email || !password) return null;
 
+    // Clé d'API saisie comme mot de passe d'application : seule voie ouverte aux
+    // comptes protégés par un second facteur. Elle doit appartenir à l'adresse.
+    if (password.startsWith("lrx_")) {
+      const viaKey = await authenticateApiKey(password, ip);
+      return viaKey && viaKey.email.toLowerCase() === email ? viaKey : null;
+    }
+
     if (await isCalDavQuotaExceeded(email, ip)) return null;
 
     const bcrypt = (await import("bcryptjs")).default;
@@ -236,6 +259,9 @@ export async function authenticateCalDAV(
     // changement de mot de passe, que rien ne permet de contourner en insistant.
     await resetCalDavQuota(email, ip);
     if (user[0].mustResetPassword) return null;
+    if (isMfaRequiredRole(user[0].globalRole) || (await hasVerifiedFactor(user[0].id))) {
+      throw new CalDavApiKeyRequiredError();
+    }
 
     return {
       id: user[0].id,
@@ -249,47 +275,50 @@ export async function authenticateCalDAV(
 
   // Bearer token (API key)
   if (authHeader.startsWith("Bearer ")) {
-    const apiKey = authHeader.slice(7);
-    // La clé elle-même tient lieu d'identité : un client synchronisant avec une
-    // clé valide ne consomme rien, une clé refusée nourrit son propre seau.
-    if (await isCalDavQuotaExceeded(apiKey, ip)) return null;
-
-    const { resolveApiKey } = await import("@/lib/auth/api-key");
-    const resolved = await resolveApiKey(apiKey);
-    if (!resolved) {
-      await recordCalDavFailure(apiKey, ip);
-      return null;
-    }
-
-    const scopes = resolved.scopes ?? [];
-    if (!CALDAV_SCOPES.some((scope) => hasScope(scopes, scope))) {
-      await recordCalDavFailure(apiKey, ip);
-      return null;
-    }
-
-    const user = await db
-      .select()
-      .from(users)
-      .where(eq(users.id, resolved.userId))
-      .limit(1);
-
-    if (user.length === 0) {
-      await recordCalDavFailure(apiKey, ip);
-      return null;
-    }
-    await resetCalDavQuota(apiKey, ip);
-    if (user[0].mustResetPassword) return null;
-    return {
-      id: user[0].id,
-      email: user[0].email,
-      name: user[0].name,
-      globalRole: user[0].globalRole as SessionUser["globalRole"],
-      capabilities: (user[0].capabilities ?? []) as UserCapability[],
-      avatarUrl: user[0].avatarUrl,
-    };
+    return authenticateApiKey(authHeader.slice(7), ip);
   }
 
   return null;
+}
+
+async function authenticateApiKey(apiKey: string, ip: string | null): Promise<SessionUser | null> {
+  // La clé elle-même tient lieu d'identité : un client synchronisant avec une
+  // clé valide ne consomme rien, une clé refusée nourrit son propre seau.
+  if (await isCalDavQuotaExceeded(apiKey, ip)) return null;
+
+  const { resolveApiKey } = await import("@/lib/auth/api-key");
+  const resolved = await resolveApiKey(apiKey);
+  if (!resolved) {
+    await recordCalDavFailure(apiKey, ip);
+    return null;
+  }
+
+  const scopes = resolved.scopes ?? [];
+  if (!CALDAV_SCOPES.some((scope) => hasScope(scopes, scope))) {
+    await recordCalDavFailure(apiKey, ip);
+    return null;
+  }
+
+  const user = await db
+    .select()
+    .from(users)
+    .where(eq(users.id, resolved.userId))
+    .limit(1);
+
+  if (user.length === 0) {
+    await recordCalDavFailure(apiKey, ip);
+    return null;
+  }
+  await resetCalDavQuota(apiKey, ip);
+  if (user[0].mustResetPassword) return null;
+  return {
+    id: user[0].id,
+    email: user[0].email,
+    name: user[0].name,
+    globalRole: user[0].globalRole as SessionUser["globalRole"],
+    capabilities: (user[0].capabilities ?? []) as UserCapability[],
+    avatarUrl: user[0].avatarUrl,
+  };
 }
 
 // ---------------------------------------------------------------------------

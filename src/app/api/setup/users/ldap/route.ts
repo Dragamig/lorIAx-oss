@@ -1,3 +1,5 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 // src/app/api/setup/users/ldap/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
@@ -18,12 +20,28 @@ interface LdapConfig {
   ldapRejectUnauthorized: boolean;
 }
 
+const ldapSchema = z
+  .object({
+    ldapEnabled: z.boolean().optional(),
+    ldapUrl: z.string().max(2048),
+    ldapBindDn: z.string().max(1024).optional(),
+    ldapBindPassword: z.string().max(1024).optional(),
+    ldapBaseDn: z.string().max(1024),
+    ldapSearchFilter: z.string().max(1024).optional(),
+    ldapNameAttribute: z.string().max(128).optional(),
+    ldapEmailAttribute: z.string().max(128).optional(),
+    ldapRejectUnauthorized: z.boolean().optional(),
+  })
+  .strict();
+
 export async function POST(request: NextRequest) {
   const blocked = await guardSetupRoute(request);
   if (blocked) return blocked;
 
   try {
-    const body = (await request.json()) as Partial<LdapConfig>;
+    const parsedBody = await parseJson(request, ldapSchema);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
 
     if (!body.ldapUrl?.trim()) {
       return NextResponse.json(

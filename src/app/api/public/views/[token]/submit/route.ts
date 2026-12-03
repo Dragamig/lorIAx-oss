@@ -12,6 +12,16 @@ import { dispatchRowEvents } from "@/lib/automations/dispatch-row-events";
 import { getClientIpOrNull } from "@/lib/rate-limit";
 import { assertMediaCells, MediaCellError } from "@/lib/databases/attachment-cell-guard";
 import { setRowChangeContext } from "@/lib/databases/row-change-context";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
+
+const submitSchema = z
+  .object({
+    cells: z.record(z.string(), z.unknown()).optional(),
+    _hp: z.string().max(1000).optional(),
+    captchaToken: z.string().max(4096).optional(),
+  })
+  .strict();
 
 type RouteParams = { params: Promise<{ token: string }> };
 
@@ -57,10 +67,11 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     );
   }
 
-  const body = await request.json().catch(() => ({}));
-  const cells = (body?.cells ?? {}) as Record<string, unknown>;
-  const honey = body?._hp;
-  const captchaToken = typeof body?.captchaToken === "string" ? body.captchaToken : undefined;
+  const parsedBody = await parseJson(request, submitSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const cells = parsedBody.data.cells ?? {};
+  const honey = parsedBody.data._hp;
+  const captchaToken = parsedBody.data.captchaToken;
 
   // Honey pot : si rempli, on accepte silencieusement (200 OK) mais on ne
   // fait rien — empêche le bot de savoir qu'il est détecté

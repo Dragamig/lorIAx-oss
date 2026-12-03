@@ -105,6 +105,12 @@ describe("complétude des usages IA", () => {
     expect(AI_USAGE_LABELS.creation).toBe("Création");
   });
 
+  it("retire « help » de l'administration en gardant son libellé pour les journaux", () => {
+    expect(AI_USAGE_TYPES_ASSIGNABLE).not.toContain("help");
+    expect(AI_USAGE_TYPES).toContain("help");
+    expect(AI_USAGE_LABELS.help).toBe("Assistant d'aide");
+  });
+
   it("restreint les usages de prompt à des usages connus", () => {
     for (const usage of PROMPT_USAGE_TYPES) {
       expect(AI_USAGE_TYPES).toContain(usage);

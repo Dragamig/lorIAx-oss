@@ -1,5 +1,5 @@
 import type { UIMessage } from "ai";
 
-export type CinderScope = "full" | "help-alias";
-
-export type CinderBody = { messages: UIMessage[]; context: string };
+export type CinderBody =
+  | { mode: "stateless"; messages: UIMessage[]; context: string }
+  | { mode: "history"; conversationId: string | null; text: string; context: string };

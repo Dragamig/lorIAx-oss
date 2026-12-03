@@ -4,6 +4,10 @@ import { hasGlobalRole, INSTANCE_ADMIN_ONLY_MESSAGE } from "@/lib/auth/rbac";
 import { db } from "@/lib/db";
 import { systemSettings } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
+
+const pullModelSchema = z.object({ name: z.string().min(1).max(255) }).strict();
 
 /**
  * Constat INJ-24 (audit du 2026-08-19) : ces routes contactent
@@ -160,8 +164,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const body = await request.json();
-  const modelName = body.name;
+  const parsedBody = await parseJson(request, pullModelSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const modelName = parsedBody.data.name;
   if (!modelName || typeof modelName !== "string") {
     return NextResponse.json({ error: "Nom du modèle requis" }, { status: 400 });
   }

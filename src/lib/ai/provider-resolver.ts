@@ -8,6 +8,7 @@ import { aiModelAssignments } from "@/lib/db/schema-ai";
 import { decrypt } from "@/lib/crypto";
 import logger from "@/lib/logger";
 import { deriveRerankBaseUrl } from "@/lib/ai/rerank-url";
+import { envProviderLocality, providerLocality, type ProviderLocality } from "@/lib/ai/classification-policy";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -20,7 +21,6 @@ export type UsageType =
   | "embeddings"
   | "playground"
   | "automation_ai"
-  | "help"
   | "voice_note_summary"
   | "voice_note_cleanup"
   | "rerank"
@@ -35,9 +35,12 @@ export interface ResolvedProvider {
   isFallback: boolean;
   // "openai_compatible" → doit utiliser .chat() car .languageModel() route vers Responses API en v3
   connectorType: "anthropic" | "mistral" | "openai_compatible";
+  /** Nature du point de terminaison (plafond de classification, V14.2.3). */
+  locality: ProviderLocality;
 }
 
 export interface ResolvedLanguageModel {
+  locality: ProviderLocality;
   languageModel: ReturnType<ResolvedProvider["provider"]["languageModel"]>;
   providerId: string | null;
   providerName: string;
@@ -60,6 +63,8 @@ export interface ResolvedEmbeddingProvider {
   baseUrl: string | null;
   model: string;
   providerId: string;
+  /** Nature du fournisseur d'embeddings (plafond de classification). */
+  locality: ProviderLocality;
 }
 
 // ---------------------------------------------------------------------------
@@ -78,15 +83,15 @@ function decryptApiKey(encrypted: string | null): string | null {
 
 function buildProviderInstance(
   record: typeof aiProviders.$inferSelect,
-): { provider: ReturnType<typeof createAnthropic> | ReturnType<typeof createOpenAI> | ReturnType<typeof createMistral>; connectorType: ResolvedProvider["connectorType"] } {
+): { provider: ReturnType<typeof createAnthropic> | ReturnType<typeof createOpenAI> | ReturnType<typeof createMistral>; connectorType: ResolvedProvider["connectorType"]; locality: ProviderLocality } {
   const apiKey = decryptApiKey(record.apiKeyEnc);
 
   if (record.connectorType === "anthropic") {
-    return { provider: createAnthropic({ apiKey: apiKey || undefined }), connectorType: "anthropic" };
+    return { provider: createAnthropic({ apiKey: apiKey || undefined }), connectorType: "anthropic", locality: "cloud" };
   }
 
   if (record.connectorType === "mistral") {
-    return { provider: createMistral({ apiKey: apiKey || undefined }), connectorType: "mistral" };
+    return { provider: createMistral({ apiKey: apiKey || undefined }), connectorType: "mistral", locality: "cloud" };
   }
 
   // openai_compatible (Ollama, OpenAI, LM Studio, etc.)
@@ -98,6 +103,7 @@ function buildProviderInstance(
       apiKey: apiKey || "no-key",
     }),
     connectorType: "openai_compatible",
+    locality: providerLocality({ connectorType: "openai_compatible", locality: record.locality }),
   };
 }
 
@@ -231,7 +237,7 @@ async function legacyFallback(
   const defaultProvider = await pickDefaultProviderInScope(organizationId);
 
   if (defaultProvider && defaultProvider.isEnabled) {
-    const { provider, connectorType } = buildProviderInstance(defaultProvider);
+    const { provider, connectorType, locality } = buildProviderInstance(defaultProvider);
     const model = defaultProvider.defaultModel || "gemma4:e4b";
 
     logger.info(
@@ -246,6 +252,7 @@ async function legacyFallback(
       providerName: defaultProvider.displayName,
       isFallback: false,
       connectorType,
+      locality,
     };
   }
 
@@ -256,6 +263,7 @@ async function legacyFallback(
 
   let provider: ReturnType<typeof createAnthropic> | ReturnType<typeof createOpenAI> | ReturnType<typeof createMistral>;
   let connectorType: ResolvedProvider["connectorType"];
+  let locality: ProviderLocality = "cloud";
 
   if (providerName === "anthropic" || providerName === "claude") {
     provider = createAnthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
@@ -275,6 +283,7 @@ async function legacyFallback(
       apiKey: process.env.OPENAI_API_KEY || "no-key",
     });
     connectorType = "openai_compatible";
+    locality = envProviderLocality();
   }
 
   logger.info(
@@ -289,6 +298,7 @@ async function legacyFallback(
     providerName,
     isFallback: false,
     connectorType,
+    locality,
   };
 }
 
@@ -339,7 +349,7 @@ export async function resolveProviderForUsageInOrg(
     );
 
     if (primaryProvider && primaryProvider.isEnabled) {
-      const { provider, connectorType } = buildProviderInstance(primaryProvider);
+      const { provider, connectorType, locality } = buildProviderInstance(primaryProvider);
 
       logger.debug(
         {
@@ -357,6 +367,7 @@ export async function resolveProviderForUsageInOrg(
         providerName: primaryProvider.displayName,
         isFallback: false,
         connectorType,
+        locality,
       };
     }
 
@@ -368,7 +379,7 @@ export async function resolveProviderForUsageInOrg(
       );
 
       if (fallbackProvider && fallbackProvider.isEnabled) {
-        const { provider, connectorType } = buildProviderInstance(fallbackProvider);
+        const { provider, connectorType, locality } = buildProviderInstance(fallbackProvider);
 
         logger.info(
           {
@@ -386,6 +397,7 @@ export async function resolveProviderForUsageInOrg(
           providerName: fallbackProvider.displayName,
           isFallback: true,
           connectorType,
+          locality,
         };
       }
     }
@@ -459,6 +471,7 @@ export async function resolveEmbeddingProviderInOrg(
       baseUrl: provider.apiBaseUrl ?? null,
       model: assignment.model,
       providerId: provider.id,
+      locality: providerLocality({ connectorType: provider.connectorType, locality: provider.locality }),
     };
   } catch (err) {
     logger.error(
@@ -475,6 +488,8 @@ export interface ResolvedRerankProvider {
   baseUrl: string;
   model: string;
   providerId: string;
+  /** Nature du reclasseur : les extraits envoyés respectent son plafond de classification. */
+  locality: ProviderLocality;
 }
 
 /**
@@ -514,6 +529,7 @@ export async function resolveRerankProviderInOrg(
       baseUrl,
       model: assignment.model,
       providerId: provider.id,
+      locality: providerLocality({ connectorType: provider.connectorType, locality: provider.locality }),
     };
   } catch (err) {
     logger.error({ err }, "Error resolving rerank provider, reranking disabled");
@@ -669,5 +685,21 @@ export async function getLanguageModelForUsageInOrg(
     providerName: resolved.providerName,
     model: resolved.model,
     isFallback: resolved.isFallback,
+    locality: resolved.locality,
   };
+}
+
+/**
+ * Nature (local ou cloud) du fournisseur qui servira un usage. Fail-closed :
+ * toute erreur de résolution donne « cloud ».
+ */
+export async function resolveProviderLocalityInOrg(
+  usageType: UsageType,
+  organizationId: ProviderOrgScope,
+): Promise<ProviderLocality> {
+  try {
+    return (await resolveProviderForUsageInOrg(usageType, organizationId)).locality;
+  } catch {
+    return "cloud";
+  }
 }

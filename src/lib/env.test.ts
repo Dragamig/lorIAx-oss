@@ -30,6 +30,7 @@ describe("validateEnv (noyau)", () => {
     process.env = { ...REQUIRED } as unknown as NodeJS.ProcessEnv;
   });
   afterEach(() => {
+    vi.unstubAllEnvs();
     process.env = saved;
   });
 
@@ -51,5 +52,35 @@ describe("validateEnv (noyau)", () => {
     process.env.EXTRA_VAR = "ab";
     const { validateEnv } = await load();
     expect(() => validateEnv()).toThrow("EXTRA_VAR trop court");
+  });
+  it("env_refuses_example_s3_credentials_in_production", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    process.env.S3_ACCESS_KEY = "loriax_s3";
+    process.env.S3_SECRET_KEY = "loriax_s3_secret";
+    const { validateEnv } = await load();
+    expect(() => validateEnv()).toThrow(/valeur d'exemple/);
+  });
+
+  it("env_refuses_example_env_file_s3_secret_in_production", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    process.env.S3_SECRET_KEY =
+      "6c6f726961787365637265740000000000000000000000000000000000000000";
+    const { validateEnv } = await load();
+    expect(() => validateEnv()).toThrow(/valeur d'exemple/);
+  });
+
+  it("env_accepts_example_s3_credentials_outside_production", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    process.env.S3_SECRET_KEY = "loriax_s3_secret";
+    const { validateEnv } = await load();
+    expect(() => validateEnv()).not.toThrow();
+  });
+
+  it("env_accepts_real_s3_credentials_in_production", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    process.env.S3_ACCESS_KEY = "GK" + "a1".repeat(12);
+    process.env.S3_SECRET_KEY = "b2".repeat(32);
+    const { validateEnv } = await load();
+    expect(() => validateEnv()).not.toThrow();
   });
 });

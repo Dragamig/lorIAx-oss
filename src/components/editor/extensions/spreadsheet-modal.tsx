@@ -224,7 +224,7 @@ export function SpreadsheetModal({ sheetId, spaceId, title, initialChartRange, i
       fetch(`/api/spreadsheet/${sheetId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ data: snap, spaceId }),
+        body: JSON.stringify({ data: snap, spaceId: spaceId || undefined }),
         keepalive: true,
       });
     };
@@ -242,7 +242,7 @@ export function SpreadsheetModal({ sheetId, spaceId, title, initialChartRange, i
         const put = await fetch(`/api/spreadsheet/${sheetId}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ data: snap, spaceId }),
+          body: JSON.stringify({ data: snap, spaceId: spaceId || undefined }),
         });
         if (!put.ok) throw new Error("save");
       }
@@ -270,12 +270,16 @@ export function SpreadsheetModal({ sheetId, spaceId, title, initialChartRange, i
 
     if (snap) {
       try {
-        await fetch(`/api/spreadsheet/${sheetId}`, {
+        const res = await fetch(`/api/spreadsheet/${sheetId}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ data: snap, spaceId }),
+          body: JSON.stringify({ data: snap, spaceId: spaceId || undefined }),
         });
-      } catch { /* fermeture même en cas d'erreur réseau */ }
+        if (!res.ok) toast.error("Le tableur n'a pas pu être enregistré");
+      } catch {
+        // Fermeture quand même, mais l'échec est signalé.
+        toast.error("Le tableur n'a pas pu être enregistré");
+      }
     }
 
     let maxRow = 0, maxCol = 0;

@@ -1,3 +1,5 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -8,21 +10,19 @@ import { getRequestOrgId } from "@/lib/org/get-request-org";
 import { getOrgMemberIds } from "@/lib/org/org-members";
 import { markEmailVerified, sendVerificationEmail } from "@/lib/auth/email-verification";
 
+const verificationSchema = z
+  .object({ id: z.string().uuid(), action: z.enum(["resend", "mark_verified"]) })
+  .strict();
+
 export async function POST(request: NextRequest) {
   const user = await getSessionUser();
   if (!user || !hasGlobalRole(user.globalRole, "admin")) {
     return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
   }
 
-  const body = await request.json().catch(() => null);
-  const id = typeof body?.id === "string" ? body.id : "";
-  const action = body?.action;
-  if (!id) {
-    return NextResponse.json({ error: "ID requis" }, { status: 400 });
-  }
-  if (action !== "resend" && action !== "mark_verified") {
-    return NextResponse.json({ error: "Action invalide" }, { status: 400 });
-  }
+  const parsed = await parseJson(request, verificationSchema);
+  if (!parsed.ok) return parsed.response;
+  const { id, action } = parsed.data;
 
   // Tenant scoping: only members of the request organisation, silent 404 otherwise.
   const orgId = await getRequestOrgId(user);
@@ -30,6 +30,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Organisation introuvable" }, { status: 404 });
   }
   const memberIds = await getOrgMemberIds(orgId);
+  if (user.globalRole !== "super_admin" && !memberIds.includes(user.id)) {
+    return NextResponse.json({ error: "Utilisateur introuvable" }, { status: 404 });
+  }
   if (!memberIds.includes(id)) {
     return NextResponse.json({ error: "Utilisateur introuvable" }, { status: 404 });
   }

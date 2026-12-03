@@ -1,6 +1,7 @@
 "use client";
 
 import { Tooltip } from "@base-ui/react/tooltip";
+import { TOOLTIP_DELAY_MS } from "@/lib/ui/tooltip-delay";
 
 /** Info-bulle (survol et focus clavier) : libellé et raccourci éventuel. */
 export function Tip({
@@ -17,7 +18,7 @@ export function Tip({
 }) {
   return (
     <Tooltip.Root>
-      <Tooltip.Trigger render={children} />
+      <Tooltip.Trigger delay={TOOLTIP_DELAY_MS} render={children} />
       <Tooltip.Portal>
         <Tooltip.Positioner sideOffset={6} className={aboveToasts ? "z-[1000000000]" : "z-[70]"}>
           <Tooltip.Popup className="flex max-w-64 items-center gap-2 rounded-md bg-foreground px-2 py-1 text-xs text-background shadow-md">

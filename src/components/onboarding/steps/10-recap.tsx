@@ -10,7 +10,7 @@ export const step10: StepDef = {
     <>
       <p>
         Tu as découvert les bases : espaces, documents, bases de données, événements, visio,
-        calendrier, tâches, présentations, assistant IA et palette de commandes.
+        calendrier, tâches, présentations, Cinder et palette de commandes.
       </p>
       <p className="mt-2">
         Tu peux à tout moment relancer ce tuto ou retrouver tes badges depuis ton{" "}

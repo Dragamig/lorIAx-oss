@@ -29,7 +29,7 @@ vi.mock("@/lib/auth", () => ({ clearAuthUserStateCache: vi.fn() }));
 vi.mock("@/lib/auth/revoke-sessions", () => ({ revokeUserSessions: vi.fn(async () => {}) }));
 vi.mock("@/lib/auth/get-user", () => ({ getSessionUser }));
 vi.mock("@/lib/org/get-request-org", () => ({ getRequestOrgId: vi.fn(async () => "org-1") }));
-const getOrgMemberIds = vi.hoisted(() => vi.fn(async () => ["u-1"]));
+const getOrgMemberIds = vi.hoisted(() => vi.fn(async () => ["11111111-1111-4111-8111-111111111111", "a-1"]));
 vi.mock("@/lib/org/org-members", () => ({ getOrgMemberIds }));
 
 const sendVerificationEmail = vi.hoisted(() => vi.fn());
@@ -46,7 +46,7 @@ function req(body: unknown) {
   }) as unknown as Parameters<typeof POST>[0];
 }
 
-const unverified = { id: "u-1", name: "Ana", email: "ana@x.fr", emailVerifiedAt: null };
+const unverified = { id: "11111111-1111-4111-8111-111111111111", name: "Ana", email: "ana@x.fr", emailVerifiedAt: null };
 
 beforeEach(() => {
   state.queue = [];
@@ -54,20 +54,27 @@ beforeEach(() => {
   sendVerificationEmail.mockReset();
   markEmailVerified.mockClear();
   getSessionUser.mockResolvedValue({ id: "a-1", globalRole: "admin" });
-  getOrgMemberIds.mockResolvedValue(["u-1"]);
+  getOrgMemberIds.mockResolvedValue(["11111111-1111-4111-8111-111111111111", "a-1"]);
 });
 
 describe("POST /api/admin/users/verification", () => {
   it.each(["viewer", "editor"])("%s => 403", async (role) => {
     getSessionUser.mockResolvedValue({ id: "a-1", globalRole: role });
-    const res = await POST(req({ id: "u-1", action: "resend" }));
+    const res = await POST(req({ id: "11111111-1111-4111-8111-111111111111", action: "resend" }));
     expect(res.status).toBe(403);
+    expect(sendVerificationEmail).not.toHaveBeenCalled();
+  });
+
+  it("acting admin without a membership row in the org => silent 404", async () => {
+    getOrgMemberIds.mockResolvedValue(["11111111-1111-4111-8111-111111111111"]);
+    const res = await POST(req({ id: "11111111-1111-4111-8111-111111111111", action: "resend" }));
+    expect(res.status).toBe(404);
     expect(sendVerificationEmail).not.toHaveBeenCalled();
   });
 
   it("id outside the org members => silent 404, no service call", async () => {
     getOrgMemberIds.mockResolvedValue(["other"]);
-    const res = await POST(req({ id: "u-1", action: "resend" }));
+    const res = await POST(req({ id: "11111111-1111-4111-8111-111111111111", action: "resend" }));
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: "Utilisateur introuvable" });
     expect(sendVerificationEmail).not.toHaveBeenCalled();
@@ -77,23 +84,23 @@ describe("POST /api/admin/users/verification", () => {
   it("resend on unverified account calls sendVerificationEmail", async () => {
     state.queue = [[unverified]];
     sendVerificationEmail.mockResolvedValue({ sent: true });
-    const res = await POST(req({ id: "u-1", action: "resend" }));
+    const res = await POST(req({ id: "11111111-1111-4111-8111-111111111111", action: "resend" }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true, sent: true });
-    expect(sendVerificationEmail).toHaveBeenCalledWith({ id: "u-1", name: "Ana", email: "ana@x.fr" });
+    expect(sendVerificationEmail).toHaveBeenCalledWith({ id: "11111111-1111-4111-8111-111111111111", name: "Ana", email: "ana@x.fr" });
   });
 
   it("resend with cooldown => 200 sent:false", async () => {
     state.queue = [[unverified]];
     sendVerificationEmail.mockResolvedValue({ sent: false, reason: "cooldown" });
-    const res = await POST(req({ id: "u-1", action: "resend" }));
+    const res = await POST(req({ id: "11111111-1111-4111-8111-111111111111", action: "resend" }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true, sent: false, reason: "cooldown" });
   });
 
   it("resend on verified account => 409 already_verified", async () => {
     state.queue = [[{ ...unverified, emailVerifiedAt: new Date() }]];
-    const res = await POST(req({ id: "u-1", action: "resend" }));
+    const res = await POST(req({ id: "11111111-1111-4111-8111-111111111111", action: "resend" }));
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ code: "already_verified" });
     expect(sendVerificationEmail).not.toHaveBeenCalled();
@@ -101,21 +108,21 @@ describe("POST /api/admin/users/verification", () => {
 
   it("mark_verified calls markEmailVerified and returns 200", async () => {
     state.queue = [[unverified]];
-    const res = await POST(req({ id: "u-1", action: "mark_verified" }));
+    const res = await POST(req({ id: "11111111-1111-4111-8111-111111111111", action: "mark_verified" }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true });
-    expect(markEmailVerified).toHaveBeenCalledWith("u-1");
+    expect(markEmailVerified).toHaveBeenCalledWith("11111111-1111-4111-8111-111111111111");
   });
 
   it("unknown action => 400", async () => {
-    const res = await POST(req({ id: "u-1", action: "nope" }));
+    const res = await POST(req({ id: "11111111-1111-4111-8111-111111111111", action: "nope" }));
     expect(res.status).toBe(400);
   });
 });
 
 describe("GET /api/admin/users", () => {
   it("selects emailVerifiedAt", async () => {
-    state.queue = [[{ id: "u-1", emailVerifiedAt: null }]];
+    state.queue = [[{ id: "11111111-1111-4111-8111-111111111111", emailVerifiedAt: null }]];
     const res = await GET();
     expect(res.status).toBe(200);
     expect(state.selectArg).toHaveProperty("emailVerifiedAt");

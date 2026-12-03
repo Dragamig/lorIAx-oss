@@ -29,6 +29,7 @@ describe("hooks serveur neutres", () => {
     expect(await h.entitlements.hasFeature("sso")).toBe(true);
     expect(await h.entitlements.isFreePlan()).toBe(false);
     await expect(h.lifecycle.start()).resolves.toBeUndefined();
+    await expect(h.lifecycle.onMembershipChanged("o")).resolves.toBeUndefined();
     expect(h.help.tools({ id: "u", email: "u@x.test" })).toEqual({});
     expect(h.help.systemPromptAddendum()).toBe("");
     expect(h.help.unansweredHint()).toBe("");

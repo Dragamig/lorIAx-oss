@@ -1,3 +1,4 @@
+import { validateNewPassword } from "@/lib/auth/password-policy";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { users, passwordResetTokens } from "@/lib/db/schema";
@@ -8,6 +9,7 @@ import { z } from "zod";
 import { createHash } from "crypto";
 import { revokeUserApiKeys, revokeUserSessions } from "@/lib/auth/revoke-sessions";
 import logger from "@/lib/logger";
+import { auditSecurity } from "@/lib/audit/security-events";
 import { markVerifiedAfterPasswordReset } from "@/lib/auth/email-verification";
 
 const schema = z.object({
@@ -47,6 +49,10 @@ export async function POST(request: Request) {
     }
 
     const { token, password } = parsed.data;
+    const passwordCheck = validateNewPassword(password);
+    if (!passwordCheck.ok) {
+      return NextResponse.json({ error: passwordCheck.error }, { status: 400 });
+    }
 
     // Palier par jeton : toujours actif, y compris sans adresse exploitable.
     const tokenRateLimit = await checkRateLimitAsync(
@@ -110,6 +116,7 @@ export async function POST(request: Request) {
     // Un mot de passe réinitialisé suppose un compte potentiellement compromis :
     // les clés d'API lrx_ ne doivent pas lui survivre.
     await revokeUserApiKeys(resetToken.userId);
+    auditSecurity("password_reset", { userId: resetToken.userId, result: "success", request });
 
     return NextResponse.json({
       message: "Mot de passe réinitialisé avec succès.",

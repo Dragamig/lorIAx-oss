@@ -73,6 +73,16 @@ const nextConfig: NextConfig = {
         destination: "/:locale/admin/modules",
         permanent: false,
       },
+      {
+        source: "/admin/ai/settings",
+        destination: "/admin/ai/cinder",
+        permanent: false,
+      },
+      {
+        source: "/:locale(fr|en|es|de|ja|zh|br)/admin/ai/settings",
+        destination: "/:locale/admin/ai/cinder",
+        permanent: false,
+      },
     ];
   },
   async headers() {

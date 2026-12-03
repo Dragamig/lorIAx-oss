@@ -11,8 +11,10 @@ import { cn } from "@/lib/utils";
 import { MessageSquare, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PourDialog } from "./pour-dialog";
+import { CLOSE_CHAT_PANEL_EVENT, CLOSE_CINDER_PANEL_EVENT } from "@/lib/panel-events";
 
 const STORAGE_KEY = "chat-panel-open";
+export { CLOSE_CHAT_PANEL_EVENT };
 
 export function ChatToggleButton({ onClick, unreadTotal }: { onClick: () => void; unreadTotal: number }) {
   return (
@@ -57,18 +59,35 @@ export function ChatPanel() {
     onTyping: handleTyping,
   });
 
+  const openRef = useRef(open);
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
+
   const toggleOpen = () => {
-    setOpen((v) => {
-      const next = !v;
-      localStorage.setItem(STORAGE_KEY, String(next));
-      return next;
-    });
+    const next = !openRef.current;
+    openRef.current = next;
+    setOpen(next);
+    localStorage.setItem(STORAGE_KEY, String(next));
+    // Même bord droit que Cinder : seule une ouverture voulue ici le ferme.
+    if (next) window.dispatchEvent(new CustomEvent(CLOSE_CINDER_PANEL_EVENT));
   };
 
   useEffect(() => {
     const handler = () => toggleOpen();
     window.addEventListener("loriax:toggle-chat-panel", handler);
     return () => window.removeEventListener("loriax:toggle-chat-panel", handler);
+  }, []);
+
+  // Cinder s'ouvre sur le même bord droit : la messagerie se ferme.
+  useEffect(() => {
+    const handler = () => {
+      openRef.current = false;
+      setOpen(false);
+      localStorage.setItem(STORAGE_KEY, "false");
+    };
+    window.addEventListener(CLOSE_CHAT_PANEL_EVENT, handler);
+    return () => window.removeEventListener(CLOSE_CHAT_PANEL_EVENT, handler);
   }, []);
 
   const handleSelectChannel = (channelId: string) => {

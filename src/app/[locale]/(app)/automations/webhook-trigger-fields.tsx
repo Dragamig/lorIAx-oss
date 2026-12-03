@@ -24,7 +24,7 @@ function TallyHelp({ url }: { url: string }) {
       <div
         id="tally-help"
         role="tooltip"
-        className="absolute left-0 top-full z-50 mt-1.5 hidden w-72 max-w-[85vw] rounded-lg border border-neutral-300 bg-white px-3 py-2.5 text-xs font-normal normal-case tracking-normal text-neutral-900 shadow-lg group-hover/tip:block group-focus-within/tip:block dark:border-neutral-600 dark:bg-neutral-900 dark:text-neutral-100"
+        className="absolute left-0 top-full z-50 mt-1.5 invisible opacity-0 transition-[opacity,visibility] duration-0 w-72 max-w-[85vw] rounded-lg border border-neutral-300 bg-white px-3 py-2.5 text-xs font-normal normal-case tracking-normal text-neutral-900 shadow-lg group-hover/tip:visible group-hover/tip:opacity-100 group-hover/tip:delay-[3000ms] group-focus-within/tip:visible group-focus-within/tip:opacity-100 group-focus-within/tip:delay-[3000ms] dark:border-neutral-600 dark:bg-neutral-900 dark:text-neutral-100"
       >
         <b className="mb-1 block">Brancher Tally en 5 étapes</b>
         <ol className="list-decimal space-y-1 pl-4">

@@ -74,6 +74,19 @@ describe("canEditDocument", () => {
   it("permission document editor donne accès", () => {
     expect(canEditDocument("viewer", null, "editor")).toBe(true);
   });
+
+  it("editor global sans permission d'espace ni de document ne peut pas éditer", () => {
+    expect(canEditDocument("editor", null, null)).toBe(false);
+    expect(canEditDocument("editor", undefined, undefined)).toBe(false);
+  });
+
+  it("editor global avec permission d'espace viewer ne peut pas éditer", () => {
+    expect(canEditDocument("editor", "viewer", null)).toBe(false);
+  });
+
+  it("editor global avec permission d'espace editor peut éditer", () => {
+    expect(canEditDocument("editor", "editor", null)).toBe(true);
+  });
 });
 
 describe("canAdminSpace", () => {

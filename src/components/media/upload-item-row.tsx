@@ -104,6 +104,15 @@ export function UploadItemRow({ item, queue }: { item: UploadItem; queue: Upload
         {cancellable && !item.verifying && (
           <ActionButton id="cancelUpload" tipAlign="end" label={large ? tl("cancelLabel", { name: item.name }) : undefined} onAction={askCancel} />
         )}
+        {(item.status === "done" || item.status === "error" || item.status === "cancelled") && (
+          <ActionButton
+            id="removeUpload"
+            tipAlign="end"
+            onAction={() => {
+              if (queue.remove(item.id)) toast(t("toastRemoved", { name: item.name }))
+            }}
+          />
+        )}
         {item.status === "error" && (item.error?.kind === "network" || item.error?.kind === "interrupted") && (
           <ActionButton id="retryUpload" tipAlign="end" onAction={() => queue.retry(item.id)} />
         )}

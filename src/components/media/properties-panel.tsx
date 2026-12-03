@@ -403,7 +403,7 @@ export function PropertiesPanel({ mediaId, onClose, onMutated, usageSlot, onPrev
           <Label htmlFor={`${ids}-folder`}>{t("props.fieldFolder")}</Label>
           <select
             id={`${ids}-folder`}
-            className="h-8 w-full rounded-lg border border-input bg-transparent px-2 text-sm disabled:opacity-50"
+            className="h-8 w-full rounded-lg border border-input bg-background text-foreground px-2 text-sm disabled:opacity-50"
             value={detail.folderId ?? ""}
             disabled={Boolean(reason)}
             title={reason ?? path}

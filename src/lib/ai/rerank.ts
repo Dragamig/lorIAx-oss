@@ -6,6 +6,7 @@ import {
   type ProviderOrgScope,
   type ResolvedRerankProvider,
 } from "@/lib/ai/provider-resolver";
+import { isClassificationAllowed } from "@/lib/ai/classification-policy";
 import { isRerankEnabledFor, type RerankSurface } from "@/lib/ai/rerank-settings";
 
 /** Facteur de sur-echantillonnage avant reclassement. */
@@ -95,6 +96,8 @@ export function parseRerankResponse(
 interface CacheEntry {
   expiresAt: number;
   order: number[];
+  /** Score du fournisseur aligne sur `order` (`null` : absent de la reponse). */
+  scores: (number | null)[];
 }
 
 const cache = new Map<string, CacheEntry>();
@@ -137,27 +140,40 @@ function cacheKey(
   return hash.digest("hex");
 }
 
-function readCache(key: string): number[] | null {
+function readCache(key: string): CacheEntry | null {
   const entry = cache.get(key);
   if (!entry) return null;
   if (entry.expiresAt < Date.now()) {
     cache.delete(key);
     return null;
   }
-  return entry.order;
+  return entry;
 }
 
-function writeCache(key: string, order: number[]): void {
+function writeCache(
+  key: string,
+  order: number[],
+  scores: (number | null)[]
+): void {
   if (cache.size >= CACHE_MAX_ENTRIES) {
     const oldest = cache.keys().next().value;
     if (oldest) cache.delete(oldest);
   }
-  cache.set(key, { expiresAt: Date.now() + CACHE_TTL_MS, order });
+  cache.set(key, { expiresAt: Date.now() + CACHE_TTL_MS, order, scores });
 }
 
 export interface RerankOptions<T> {
   /** Extrait le texte a comparer a la requete. */
   getText: (item: T) => string;
+  /**
+   * Classification de chaque candidat (V14.2.3). Quand elle est fournie, un
+   * extrait au-dessus du plafond du reclasseur (sa nature local ou cloud) n'est
+   * JAMAIS envoye : il reste dans le resultat, apres les extraits reclasses.
+   * Absente, inconnue ou vide : traitee comme « secret ». Les appelants dont
+   * les candidats ne sont pas des documents classifies (documentation du
+   * produit) l'omettent.
+   */
+  getClassification?: (item: T) => string | null | undefined;
   /** Nombre de resultats a conserver. */
   topN: number;
   /** Surface appelante, pour la lecture des interrupteurs. */
@@ -224,21 +240,49 @@ function logRerankUsage(params: {
   }
 }
 
+/** Un element reclasse, avec son score fournisseur (`null` : pas de score). */
+export interface ScoredItem<T> {
+  item: T;
+  score: number | null;
+}
+
+export interface ScoredRerankResult<T> {
+  items: ScoredItem<T>[];
+  /** `true` seulement si les scores du fournisseur ont servi (cache compris). */
+  reranked: boolean;
+}
+
 /**
- * Reclasse une liste de candidats par pertinence vis-a-vis d'une requete.
+ * Reclasse une liste de candidats par pertinence vis-a-vis d'une requete et
+ * expose le score du fournisseur de chaque element.
  *
  * Ne leve jamais : interrupteur eteint, fournisseur absent, `getText` qui
  * leve, HTTP en erreur, temps depasse ou reponse illisible rendent la liste
  * d'entree tronquee a `topN`, dans son ordre d'origine. Le reclassement ne
  * peut donc pas degrader une recherche, au pire il ne l'ameliore pas.
  */
-export async function rerankCandidates<T>(
+export async function rerankCandidatesScored<T>(
   query: string,
   items: T[],
   options: RerankOptions<T>
-): Promise<T[]> {
-  const { getText, topN, surface, userId } = options;
-  const fallback = () => items.slice(0, topN);
+): Promise<ScoredRerankResult<T>> {
+  const { getText, getClassification, topN, surface, userId } = options;
+  const fallback = (): ScoredRerankResult<T> => ({
+    items: items.slice(0, topN).map((item) => ({ item, score: null })),
+    reranked: false,
+  });
+  const assemble = (
+    order: number[],
+    scores: (number | null)[],
+    candidates: T[],
+    held: T[]
+  ): ScoredRerankResult<T> => ({
+    items: [
+      ...order.map((index, i) => ({ item: candidates[index], score: scores[i] })),
+      ...held.map((item) => ({ item, score: null })),
+    ].slice(0, topN),
+    reranked: true,
+  });
 
   if (items.length < 2) return fallback();
   if (query.trim().length < MIN_QUERY_LENGTH) return fallback();
@@ -248,7 +292,22 @@ export async function rerankCandidates<T>(
   const provider = await resolveRerankProviderInOrg(options.organizationId);
   if (!provider) return fallback();
 
-  const candidates = items.slice(0, RERANK_MAX_CANDIDATES);
+  // Plafond de classification du reclasseur : un seul point pour tous les appelants.
+  const sendable: T[] = [];
+  const held: T[] = [];
+  for (const item of items) {
+    if (
+      !getClassification ||
+      isClassificationAllowed(getClassification(item) || "secret", provider.locality)
+    ) {
+      sendable.push(item);
+    } else {
+      held.push(item);
+    }
+  }
+  if (sendable.length < 2) return fallback();
+
+  const candidates = sendable.slice(0, RERANK_MAX_CANDIDATES);
 
   // Tout ce qui peut lever (extraction de texte comprise) reste dans ce bloc
   // protege : aucune exception ne doit jamais atteindre l'appelant.
@@ -260,7 +319,7 @@ export async function rerankCandidates<T>(
     const key = cacheKey(query, provider.providerId, provider.baseUrl, provider.model, texts);
     const cached = readCache(key);
     if (cached) {
-      return cached.slice(0, topN).map((index) => candidates[index]);
+      return assemble(cached.order, cached.scores, candidates, held);
     }
 
     const started = Date.now();
@@ -306,18 +365,36 @@ export async function rerankCandidates<T>(
     // tronquer plus bas.
     const seenIndices = new Set(rankedIndices);
     const order = rankedIndices.slice();
+    const scores: (number | null)[] = hits.map((hit) => hit.score);
     for (let i = 0; i < candidates.length; i++) {
-      if (!seenIndices.has(i)) order.push(i);
+      if (!seenIndices.has(i)) {
+        order.push(i);
+        scores.push(null);
+      }
     }
-    writeCache(key, order);
+    writeCache(key, order, scores);
 
     // Journalisation isolee : un echec ici ne doit jamais faire retomber sur
     // l'ordre d'origine alors que le reclassement a reussi.
     logRerankUsage({ userId, provider, payload, startedAt: started });
 
-    return order.slice(0, topN).map((index) => candidates[index]);
+    return assemble(order, scores, candidates, held);
   } catch (err) {
     logger.warn({ err }, "Reclassement indisponible, ordre d'origine conserve");
     return fallback();
   }
+}
+
+/**
+ * Reclasse une liste de candidats et rend les elements seuls, sans score.
+ * Meme garantie que {@link rerankCandidatesScored} : ne leve jamais.
+ */
+export async function rerankCandidates<T>(
+  query: string,
+  items: T[],
+  options: RerankOptions<T>
+): Promise<T[]> {
+  return (await rerankCandidatesScored(query, items, options)).items.map(
+    (i) => i.item
+  );
 }

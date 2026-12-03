@@ -44,7 +44,7 @@ const BADGE: Record<CreationState, { icon: LucideIcon; cls: string }> = {
 };
 
 const BTN =
-  "inline-flex h-8 min-w-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex h-8 min-w-8 shrink-0 cursor-pointer items-center whitespace-nowrap justify-center gap-1.5 rounded-lg border px-2.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50";
 const BTN_PRIMARY = `${BTN} border-transparent bg-primary text-primary-foreground hover:bg-primary/90`;
 const BTN_OUTLINE = `${BTN} border-border bg-background hover:bg-muted`;
 const BTN_GHOST = `${BTN} border-transparent hover:bg-muted`;

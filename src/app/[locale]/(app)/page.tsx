@@ -1,5 +1,6 @@
 "use client";
 
+import { CinderOwl } from "@/components/cinder/cinder-owl";
 import { useEffect, useState, useCallback } from "react";
 import { useTranslations, useFormatter } from "next-intl";
 import { Link } from "@/i18n/routing";
@@ -27,7 +28,6 @@ import {
   FileText,
   Plus,
   Clock,
-  Sparkles,
   Network,
   Search,
   CalendarDays,
@@ -253,7 +253,7 @@ export default function HomePage() {
         </Link>
         <Link href="/ai">
           <div className="flex flex-col items-center gap-2 p-4 rounded-xl border border-border hover:border-primary/50 hover:bg-secondary/50 transition-all cursor-pointer">
-            <Sparkles className="h-6 w-6 text-primary" />
+            <CinderOwl size="m" />
             <span className="text-sm font-medium">{t("quickActions.aiAssistant")}</span>
           </div>
         </Link>

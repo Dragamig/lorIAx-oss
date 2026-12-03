@@ -4,6 +4,7 @@ import { spaces, documents, spacePermissions } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { hasGlobalRole } from "@/lib/auth/rbac";
+import { checkSpaceReadAccess } from "@/lib/auth/check-access";
 import type { UserRole } from "@/types";
 import { logActivity } from "@/lib/activity";
 import { getSpaceBySlugForRequest } from "@/lib/org/scoped-space";
@@ -42,7 +43,24 @@ export async function GET(
     return NextResponse.json({ error: "Espace introuvable" }, { status: 404 });
   }
 
-  return NextResponse.json(space);
+  // Permission d'espace requise (fail-closed, 404 pour ne pas révéler l'existence)
+  if (!(await checkSpaceReadAccess(user, space.id))) {
+    return NextResponse.json({ error: "Espace introuvable" }, { status: 404 });
+  }
+
+  // Projection : pas de gitRepoPath, ownerUserId, ownerTeamId, organizationId, isDemo
+  return NextResponse.json({
+    id: space.id,
+    name: space.name,
+    slug: space.slug,
+    type: space.type,
+    description: space.description,
+    icon: space.icon,
+    classification: space.classification,
+    appearancePreset: space.appearancePreset,
+    createdAt: space.createdAt,
+    updatedAt: space.updatedAt,
+  });
 }
 
 const updateSpaceSchema = z.object({

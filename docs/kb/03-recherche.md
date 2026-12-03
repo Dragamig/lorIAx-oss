@@ -38,7 +38,7 @@ Vous pouvez restreindre la recherche à un espace précis pour ne voir que les r
 La palette de commandes (`Ctrl+K` ou `Cmd+K`) est le moyen le plus rapide de naviguer :
 
 - tapez au moins deux caractères pour rechercher un document (et un média si la Médiathèque est active) ; les espaces ne sont pas recherchés,
-- les **Actions rapides** restent affichées en permanence : **Accueil**, **Recherche avancée**, **Graphe de connaissances**, **Assistant IA**, **Nouveau document**, **Paramètres** (plus **Ouvrir la médiathèque** et **Téléverser** si la Médiathèque est active),
+- les **Actions rapides** restent affichées en permanence : **Accueil**, **Recherche avancée**, **Graphe de connaissances**, **Cinder**, **Nouveau document**, **Paramètres** (plus **Ouvrir la médiathèque** et **Téléverser** si la Médiathèque est active),
 - ouvrez directement un résultat avec `Entrée`,
 - naviguez au clavier avec les flèches, fermez avec `Échap`.
 
@@ -46,7 +46,7 @@ Voir aussi la fiche « Aide et prise en main ».
 
 ## Question IA sur vos documents
 
-Au-delà de la recherche classique, vous pouvez poser une question en langage naturel à l'assistant IA, qui répond à partir du contenu de vos documents : mode **Question IA** de la page **Rechercher**, ou entrée **Assistant IA** de la barre latérale (`/ai`). Voir la fiche « Assistant IA ».
+Au-delà de la recherche classique, vous pouvez poser une question en langage naturel à Cinder, l'assistant IA, qui répond à partir du contenu de vos documents : mode **Question IA** de la page **Rechercher**, ou entrée **Cinder** du menu (`/ai`). Voir la fiche « Cinder, l'assistant IA ».
 
 ## Questions fréquentes
 

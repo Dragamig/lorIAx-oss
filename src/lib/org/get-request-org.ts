@@ -1,4 +1,3 @@
-import { headers } from "next/headers";
 import { resolveRequestOrg } from "./resolve-request-org";
 import { canCrossOrgBoundary } from "@/lib/auth/rbac";
 import type { UserRole } from "@/types";
@@ -19,8 +18,18 @@ export async function getRequestOrgId(user: {
   id: string;
   globalRole: string;
 }): Promise<string | null> {
-  const h = await headers();
-  const slug = h.get("x-org-slug");
+  // Import à la demande : next/headers ne doit jamais être chargé au démarrage
+  // du serveur personnalisé (server.ts), avant que next() installe
+  // AsyncLocalStorage (incident app-v1.239.0).
+  let slug: string | null = null;
+  try {
+    const { headers } = await import("next/headers");
+    slug = (await headers()).get("x-org-slug");
+  } catch {
+    // Hors contexte de requête Next (WebSocket, tâche de fond) : aucune
+    // organisation ne peut être déduite, donc null (fail-closed côté appelants).
+    return null;
+  }
   const org = await resolveRequestOrg(slug, {
     id: user.id,
     canCrossOrg: canCrossOrgBoundary(user.globalRole as UserRole),

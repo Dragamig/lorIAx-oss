@@ -7,6 +7,7 @@ import { LOCALES, DEFAULT_LOCALE, type Locale } from "@/i18n/config";
 import { getLiveKitUrlForCsp } from "@/lib/meet/livekit-config";
 import { isMediaReadPath } from "@/lib/media/frame-policy";
 import { getHttpHooks } from "@/lib/modules/hooks.http";
+import { checkWriteOrigin, appOriginsFromEnv } from "@/lib/security/write-origin";
 
 const publicPaths = ["/login", "/register", "/check-email", "/verify-email", "/forgot-password", "/reset-password", "/public", "/offline"];
 
@@ -47,6 +48,7 @@ export function isPublicCronPath(pathname: string): boolean {
     pathname === "/api/cron/media-purge" ||
     pathname === "/api/cron/media-usages" ||
     pathname === "/api/cron/row-history-purge" ||
+    pathname === "/api/cron/ai-conversations-purge" ||
     pathname === "/api/calendar-reminders"
   );
 }
@@ -114,6 +116,39 @@ export function buildCsp(nonce: string, livekitUrl: string): string {
   ].join("; ");
 }
 
+/**
+ * Journal de sécurité du proxy (ASVS V16.3.2). Le proxy ne doit pas dépendre de
+ * la base ni de pino : `auditLog` (Drizzle) n'est pas disponible sur Edge. On
+ * écrit donc une ligne JSON structurée sur la console, que la collecte de logs
+ * de la plateforme ingère comme les autres lignes ; aucun jeton, aucun corps de
+ * requête, user-agent tronqué. Ne lève jamais.
+ */
+export function logEdgeSecurityEvent(
+  event: string,
+  req: NextRequest,
+  details: Record<string, unknown> = {},
+): void {
+  try {
+    const fwd = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+    console.warn(
+      JSON.stringify({
+        level: "warn",
+        type: "security",
+        event,
+        result: "denied",
+        method: req.method,
+        path: req.nextUrl.pathname,
+        ip: fwd || req.headers.get("x-real-ip") || undefined,
+        userAgent: req.headers.get("user-agent")?.slice(0, 120),
+        ...details,
+        time: new Date().toISOString(),
+      }),
+    );
+  } catch {
+    // Jamais d'échec de requête pour une écriture de journal.
+  }
+}
+
 export default async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
@@ -128,7 +163,13 @@ export default async function proxy(req: NextRequest) {
     pathname.startsWith("/swe-worker-") ||
     pathname.startsWith("/messages/")
   ) {
-    return handleSystem(req);
+    const res = await handleSystem(req);
+    // Déconnexion : le navigateur purge cache HTTP, IndexedDB et stockages de
+    // l'origine, y compris quand la purge côté client n'a pas pu s'exécuter.
+    if (pathname === "/api/auth/signout" && req.method === "POST") {
+      res.headers.set("Clear-Site-Data", '"cache", "storage"');
+    }
+    return res;
   }
 
   // ── Branche 2 : délégation à next-intl (redirect / canonisation locale) ──
@@ -148,6 +189,17 @@ export default async function proxy(req: NextRequest) {
 /** Routes système (API, SW, well-known) : comportement pré-i18n, inchangé. */
 async function handleSystem(req: NextRequest): Promise<NextResponse> {
   const { pathname } = req.nextUrl;
+
+  // Contrôle d'origine des écritures (ASVS V3.5.1/V3.5.2) : Origin, Sec-Fetch-Site,
+  // Content-Type. Exceptions nommées dans src/lib/security/write-origin.ts.
+  const originCheck = checkWriteOrigin(req, { appOrigins: appOriginsFromEnv() });
+  if (!originCheck.ok) {
+    logEdgeSecurityEvent("access_denied", req, { guard: "write-origin", status: 403 });
+    return addApiSecurityHeaders(
+      NextResponse.json({ error: "Origine de la requête refusée" }, { status: 403 }),
+      pathname,
+    );
+  }
 
   // Setup wizard — accessible sans authentification
   if (pathname.startsWith("/api/setup/")) {
@@ -313,6 +365,20 @@ async function checkAuth(
     !isApiAuth
   ) {
     return NextResponse.redirect(new URL(`/${locale}${forceResetPath}`, req.url));
+  }
+
+  // Enrôlement MFA obligatoire (ASVS V6.3.3) : tant que l'admin n'a pas de
+  // facteur vérifié, seules la page mfa-setup et /api/auth/* (hors checkAuth)
+  // restent accessibles ; tout le reste est refusé.
+  if ((token as { mfaEnrollRequired?: boolean }).mfaEnrollRequired === true) {
+    if (!pathnameWithoutLocale) {
+      logEdgeSecurityEvent("mfa_enrollment_required", req, { guard: "mfa-enroll", status: 403 });
+      return NextResponse.json({ error: "mfa_enrollment_required" }, { status: 403 });
+    }
+    if (effectivePath !== "/mfa-setup") {
+      logEdgeSecurityEvent("mfa_enrollment_required", req, { guard: "mfa-enroll", status: 307 });
+      return NextResponse.redirect(new URL(`/${locale}/mfa-setup`, req.url));
+    }
   }
 
   const requestHeaders = new Headers(req.headers);

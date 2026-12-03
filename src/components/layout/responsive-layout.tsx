@@ -10,6 +10,7 @@ import { useTranslations } from "next-intl";
 import { useSidebarResize } from "@/hooks/use-sidebar-resize";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { NetworkStatusBanner } from "@/components/network-status-banner";
+import { CinderPanel } from "@/components/cinder/cinder-panel";
 import { syncManager } from "@/lib/offline/sync-manager";
 
 export function ResponsiveLayout({ children }: { children: React.ReactNode }) {
@@ -158,6 +159,8 @@ export function ResponsiveLayout({ children }: { children: React.ReactNode }) {
 
         {children}
       </main>
+
+      <CinderPanel />
 
       {/* Mobile bottom tabs — always rendered, hidden on desktop via CSS */}
       <BottomTabs />

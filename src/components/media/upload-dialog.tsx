@@ -2,18 +2,25 @@
 
 import { useEffect, useId, useRef, useState, type DragEvent } from "react"
 import { UploadCloud, Upload, X } from "lucide-react"
+import { toast } from "sonner"
 import { useTranslations } from "next-intl"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Hint } from "@/components/ui/hint"
 import { Label } from "@/components/ui/label"
 import type { FolderNode } from "@/lib/media/folders"
 import type { LibraryStats } from "@/lib/media/list"
 import { fetchMultipartConfig } from "./multipart-upload"
 import { isQuotaFull, QuotaBanner } from "./quota-banner"
 import { TagField } from "./tag-field"
+import { ClearFinishedButton } from "./clear-finished-button"
+import { UploadGroupRow } from "./upload-group-row"
 import { UploadItemRow } from "./upload-item-row"
+import { toRows } from "./upload-groups"
 import type { UploadQueue } from "./upload-queue"
 import { useQueueSnapshot } from "./use-upload-queue"
+import { UploadZipRow } from "./upload-zip-row"
+import { folderNameProblem, isExtracting, isZipFile, useZipChoices, type ZipQuota } from "./use-zip-choices"
 
 export type UploadDialogProps = {
   open: boolean
@@ -24,7 +31,7 @@ export type UploadDialogProps = {
   spaces: { id: string; name: string }[]
   folders: Pick<FolderNode, "id" | "name">[]
   isAdmin?: boolean
-  stats?: Pick<LibraryStats, "percent"> | null
+  stats?: (Pick<LibraryStats, "percent"> & ZipQuota) | null
   /** Fichiers déposés sur la page, en attente de choix d'espace. */
   initialFiles?: File[]
   /** Filtre la liste sur les médias ajoutés. */
@@ -33,7 +40,7 @@ export type UploadDialogProps = {
 
 const NONE = "__none__"
 const selectClass =
-  "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+  "h-8 w-full rounded-lg border border-input bg-background text-foreground px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
 
 export function UploadDialog({
   open,
@@ -77,6 +84,15 @@ export function UploadDialog({
     if (open && initialFiles?.length) setStaged((s) => [...s, ...initialFiles])
   }, [open, initialFiles])
 
+  const { choices, patch } = useZipChoices(staged)
+  const zipFiles = staged.filter(isZipFile)
+  const analyzing = zipFiles.some((f) => (choices.get(f) ?? { state: "loading" }).state === "loading")
+  const badName = zipFiles.find((f) => {
+    const c = choices.get(f)
+    return isExtracting(c, stats) && folderNameProblem(c.folderName)
+  })
+  const badNameKind = badName ? folderNameProblem((choices.get(badName) as { folderName: string }).folderName) : null
+
   const full = isQuotaFull(stats)
   const reason = full
     ? t("quotaFull")
@@ -84,11 +100,18 @@ export function UploadDialog({
       ? t("noFiles")
       : !spaceId
         ? t("spaceRequired")
-        : undefined
+        : analyzing
+          ? t("zip.analyzing")
+          : badName
+            ? t(badNameKind === "required" ? "zip.folderRequiredFor" : "zip.folderTooLongFor", { name: badName.name, max: "200" })
+            : undefined
 
   const addFiles = (list: FileList | File[] | null) => {
     if (full || !list) return
-    setStaged((s) => [...s, ...Array.from(list)])
+    // Copie immédiate : le FileList est vivant et se vide quand l'input remet value à "" ;
+    // l'updater de setStaged peut s'exécuter après (rendu différé).
+    const picked = Array.from(list)
+    setStaged((s) => [...s, ...picked])
   }
   const onDrop = (e: DragEvent) => {
     e.preventDefault()
@@ -97,12 +120,23 @@ export function UploadDialog({
   }
   const start = () => {
     if (reason) return
-    queue.add(staged, {
-      spaceId: spaceId === NONE ? null : spaceId,
-      folderId: folderId || null,
-      tags,
-    })
+    const dest = { spaceId: spaceId === NONE ? null : spaceId, folderId: folderId || null, tags }
+    const extracted = staged.filter((f) => isExtracting(choices.get(f), stats))
+    const kept = staged.filter((f) => !extracted.includes(f))
+    if (kept.length > 0) queue.add(kept, dest)
+    for (const f of extracted) {
+      const c = choices.get(f)
+      if (c?.state === "ready") queue.addZip(f, dest, { folderName: c.folderName.trim(), plan: c.plan })
+    }
     setStaged([])
+  }
+
+  const removeStaged = (index: number) => {
+    const file = staged[index]
+    setStaged((s) => s.filter((_, j) => j !== index))
+    toast(t("zip.toastStagedRemoved", { name: file.name }), {
+      action: { label: t("zip.undo"), onClick: () => setStaged((s) => [...s.slice(0, index), file, ...s.slice(index)]) },
+    })
   }
 
   const addedIds = items.filter((i) => i.status === "done" && i.mediaId).map((i) => i.mediaId as string)
@@ -192,35 +226,65 @@ export function UploadDialog({
         {staged.length > 0 && (
           <section aria-label={t("stagedTitle")}>
             <h3 className="mb-1 text-sm font-medium">{t("stagedTitle")}</h3>
-            <ul className="max-h-32 overflow-y-auto text-sm">
-              {staged.map((f, i) => (
-                <li key={`${f.name}-${i}`} className="flex items-center gap-2 py-0.5">
-                  <span className="min-w-0 flex-1 truncate" title={f.name}>
-                    {f.name}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label={t("removeStaged", { name: f.name })}
-                    title={t("removeStaged", { name: f.name })}
-                    onClick={() => setStaged(staged.filter((_, j) => j !== i))}
-                  >
-                    <X aria-hidden />
-                  </Button>
-                </li>
-              ))}
+            <ul className="max-h-64 overflow-y-auto text-sm">
+              {staged.map((f, i) => {
+                const c = isZipFile(f) ? (choices.get(f) ?? { state: "loading" as const }) : null
+                return (
+                  <li key={`${f.name}-${i}`} className="py-0.5">
+                    {c ? (
+                      <UploadZipRow
+                        file={f}
+                        choice={c}
+                        quota={stats}
+                        onRemove={() => removeStaged(i)}
+                        onMode={(mode) => {
+                          patch(f, { mode })
+                          toast(t(mode === "extract" ? "zip.toastExtract" : "zip.toastKeep"))
+                        }}
+                        onFolderName={(folderName) => patch(f, { folderName })}
+                        onToggleIgnored={() => patch(f, { showIgnored: c.state !== "ready" || !c.showIgnored })}
+                      />
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <span className="min-w-0 flex-1 truncate" title={f.name}>
+                          {f.name}
+                        </span>
+                        <Hint label={t("removeStaged", { name: f.name })} align="end">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            aria-label={t("removeStaged", { name: f.name })}
+                            onClick={() => removeStaged(i)}
+                          >
+                            <X aria-hidden />
+                          </Button>
+                        </Hint>
+                      </div>
+                    )}
+                  </li>
+                )
+              })}
             </ul>
           </section>
         )}
 
         {items.length > 0 && (
           <section aria-label={t("queueTitle")}>
-            <h3 className="mb-1 text-sm font-medium">{t("queueTitle")}</h3>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <h3 className="text-sm font-medium">{t("queueTitle")}</h3>
+              <ClearFinishedButton queue={queue} items={items} />
+            </div>
             <ul className="max-h-64 overflow-y-auto" aria-live="polite">
-              {items.map((i) => (
-                <UploadItemRow key={i.id} item={i} queue={queue} />
-              ))}
+              {toRows(items).map((r) =>
+                r.item.kind === "zip_group" ? (
+                  <UploadGroupRow key={r.item.id} item={r.item} queue={queue}>
+                    {r.children}
+                  </UploadGroupRow>
+                ) : (
+                  <UploadItemRow key={r.item.id} item={r.item} queue={queue} />
+                ),
+              )}
             </ul>
           </section>
         )}

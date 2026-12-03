@@ -32,6 +32,8 @@ Un script de contrôle compare ce fichier au `package.json` à chaque export : t
 | `@napi-rs/canvas` | MIT |
 | `@serwist/next` | MIT |
 | `@serwist/turbopack` | MIT |
+| `@simplewebauthn/browser` | MIT |
+| `@simplewebauthn/server` | MIT |
 | `@tanstack/react-virtual` | MIT |
 | `@tiptap/extension-code-block-lowlight` | MIT |
 | `@tiptap/extension-collaboration` | MIT |
@@ -55,6 +57,7 @@ Un script de contrôle compare ce fichier au `package.json` à chaque export : t
 | `@tiptap/starter-kit` | MIT |
 | `@tiptap/suggestion` | MIT |
 | `@tiptap/y-tiptap` | MIT |
+| `@types/qrcode` | MIT |
 | `@univerjs/core` | Apache-2.0 |
 | `@univerjs/preset-sheets-core` | Apache-2.0 |
 | `@univerjs/preset-sheets-data-validation` | Apache-2.0 |
@@ -107,11 +110,13 @@ Un script de contrôle compare ce fichier au `package.json` à chaque export : t
 | `next-themes` | MIT |
 | `nodemailer` | MIT-0 |
 | `ollama` | MIT |
+| `otplib` | MIT |
 | `papaparse` | MIT |
 | `pdf-lib` | MIT |
 | `pdfjs-dist` | Apache-2.0 |
 | `pg` | MIT |
 | `pino` | MIT |
+| `qrcode` | MIT |
 | `react` | MIT |
 | `react-dom` | MIT |
 | `react-image-crop` | ISC |

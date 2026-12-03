@@ -29,37 +29,39 @@ beforeEach(() => {
 
 describe("buildCinderTools", () => {
   it("full avec contexte", () => {
-    const t = buildCinderTools({ scope: "full", user, toolsCtx: ctx, actions: ALL_ON_CHAT_ACTIONS });
+    const t = buildCinderTools({ user, toolsCtx: ctx, actions: ALL_ON_CHAT_ACTIONS, reportBugEnabled: true });
     expect(Object.keys(t).sort()).toEqual(["hook_tool", "other", "query_rows", "search_help"]);
   });
   it("toolsCtx null", () => {
-    const t = buildCinderTools({ scope: "full", user, toolsCtx: null, actions: ALL_ON_CHAT_ACTIONS });
+    const t = buildCinderTools({ user, toolsCtx: null, actions: ALL_ON_CHAT_ACTIONS, reportBugEnabled: true });
     expect(Object.keys(t).sort()).toEqual(["hook_tool", "search_help"]);
     expect(createChatTools).not.toHaveBeenCalled();
   });
   it("hook neutre", () => {
     helpTools.mockReturnValue({});
-    const t = buildCinderTools({ scope: "full", user, toolsCtx: null, actions: ALL_ON_CHAT_ACTIONS });
+    const t = buildCinderTools({ user, toolsCtx: null, actions: ALL_ON_CHAT_ACTIONS, reportBugEnabled: true });
     expect(Object.keys(t)).toEqual(["search_help"]);
   });
   it("collision : le noyau l'emporte", () => {
     helpTools.mockReturnValue({ query_rows: fake("HOOK_QR"), search_help: fake("HOOK_SH") });
-    const t = buildCinderTools({ scope: "full", user, toolsCtx: ctx, actions: ALL_ON_CHAT_ACTIONS });
+    const t = buildCinderTools({ user, toolsCtx: ctx, actions: ALL_ON_CHAT_ACTIONS, reportBugEnabled: true });
     expect(t.query_rows).toBe("CORE_QR");
     expect(t.search_help).toBe("CORE_SEARCH_HELP");
   });
-  it("help-alias n'appelle jamais createChatTools", () => {
-    const t = buildCinderTools({ scope: "help-alias", user, toolsCtx: ctx, actions: ALL_ON_CHAT_ACTIONS });
-    expect(createChatTools).not.toHaveBeenCalled();
-    expect(Object.keys(t).sort()).toEqual(["hook_tool", "search_help"]);
-  });
   it("identité du hook", () => {
     buildCinderTools({
-      scope: "full",
       user: { id: "u1", email: "a@b.fr", name: "Ann", extra: "x" } as typeof user,
       toolsCtx: null,
       actions: ALL_ON_CHAT_ACTIONS,
+      reportBugEnabled: true,
     });
     expect(helpTools).toHaveBeenCalledWith({ id: "u1", email: "a@b.fr", name: "Ann" });
+  });
+  it("reportBugEnabled faux : report_bug retiré, search_help et les autres outils du hook restent", () => {
+    helpTools.mockReturnValue({ hook_tool: fake("HOOK_RB"), report_bug: fake("HOOK_REPORT") });
+    const off = buildCinderTools({ user, toolsCtx: null, actions: ALL_ON_CHAT_ACTIONS, reportBugEnabled: false });
+    expect(Object.keys(off).sort()).toEqual(["hook_tool", "search_help"]);
+    const on = buildCinderTools({ user, toolsCtx: null, actions: ALL_ON_CHAT_ACTIONS, reportBugEnabled: true });
+    expect(Object.keys(on).sort()).toEqual(["hook_tool", "report_bug", "search_help"]);
   });
 });

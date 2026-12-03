@@ -16,7 +16,7 @@ import { commitFile } from "@/lib/git/repository";
 import logger from "@/lib/logger";
 import slugify from "slugify";
 import { logActivity } from "@/lib/activity";
-import { getSpacePermission } from "@/lib/auth/check-access";
+import { getSpacePermission, getAccessibleSpaceIds } from "@/lib/auth/check-access";
 import { z } from "zod";
 import { getBuiltinTemplateById } from "@/lib/templates/builtin";
 import { templateContentToYjsState } from "@/lib/editor/template-to-yjs";
@@ -210,6 +210,14 @@ export async function POST(
         .from(templates)
         .where(eq(templates.id, templateId))
         .limit(1);
+
+      // Cloisonnement multi-tenant : modèle global, ou rattaché à un espace accessible.
+      if (tmpl && !tmpl.isGlobal) {
+        const accessible = tmpl.spaceId ? await getAccessibleSpaceIds(user) : [];
+        if (!tmpl.spaceId || !accessible.includes(tmpl.spaceId)) {
+          return NextResponse.json({ error: "Template introuvable" }, { status: 404 });
+        }
+      }
 
       if (tmpl?.content) {
         templateContent = tmpl.content as TemplateContentData;

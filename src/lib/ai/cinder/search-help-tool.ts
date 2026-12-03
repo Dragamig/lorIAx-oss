@@ -2,8 +2,12 @@ import { tool } from "ai";
 import { z } from "zod";
 import { searchKb } from "@/lib/kb/kb";
 import { sanitizeRagContent } from "@/lib/ai/sanitize-content";
+import { evaluateDocGate } from "./doc-gate";
 
 const SEARCH_HELP_LIMIT = 5;
+
+const NO_RELEVANT_DOCS_NOTE =
+  "Aucune documentation pertinente sur ce sujet. Réponds en une ligne que ce n'est pas documenté.";
 
 /**
  * Outil de recherche dans la documentation produit. L'identité de l'utilisateur
@@ -17,8 +21,13 @@ export function createSearchHelpTool(userId: string) {
     execute: async ({ query }) => {
       try {
         const hits = await searchKb(query, SEARCH_HELP_LIMIT, userId);
+        // La question évaluée est la reformulation du modèle (`query`).
+        const relevant = evaluateDocGate(query, hits).relevant.slice(0, SEARCH_HELP_LIMIT);
+        if (relevant.length === 0) {
+          return { results: [], note: NO_RELEVANT_DOCS_NOTE };
+        }
         return {
-          results: hits.slice(0, SEARCH_HELP_LIMIT).map((h) => ({
+          results: relevant.map((h) => ({
             title: h.title,
             source: h.source,
             text: sanitizeRagContent(h.chunkText),

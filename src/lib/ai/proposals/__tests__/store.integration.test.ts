@@ -68,6 +68,8 @@ describe.skipIf(!URL)("proposals store", () => {
         undo_snapshot jsonb,
         batch_id uuid NOT NULL DEFAULT gen_random_uuid(),
         replaces_id uuid,
+        conversation_id uuid,
+        message_id uuid,
         failure_message text,
         created_at timestamptz NOT NULL DEFAULT now(),
         applied_at timestamptz,
@@ -97,6 +99,22 @@ describe.skipIf(!URL)("proposals store", () => {
     expect(ttl).toBeGreaterThan(86_400_000 - 5_000);
     expect(ttl).toBeLessThanOrEqual(86_400_000);
     expect(row.batchId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("createProposal écrit conversation_id et message_id (contexte ou paramètres explicites)", async () => {
+    const conv = randomUUID();
+    const msg = randomUUID();
+    const viaCtx = await createProposal({
+      ctx: { user: { id: USER_1 }, orgId: ORG_A, conversationId: conv } as unknown as ChatToolContext,
+      databaseId: DB_ID, payload: PAYLOAD, freshness: { rows: [] },
+    });
+    expect(viaCtx.conversationId).toBe(conv);
+    const explicit = await createProposal({
+      ctx: ctx(USER_1, ORG_A), databaseId: DB_ID, payload: PAYLOAD, freshness: { rows: [] },
+      conversationId: conv, messageId: msg,
+    });
+    const r = await pool.query("SELECT conversation_id, message_id FROM ai_proposals WHERE id = $1", [explicit.id]);
+    expect(r.rows[0]).toEqual({ conversation_id: conv, message_id: msg });
   });
 
   it("getOwnProposal rend null pour un autre utilisateur ET pour une autre organisation", async () => {

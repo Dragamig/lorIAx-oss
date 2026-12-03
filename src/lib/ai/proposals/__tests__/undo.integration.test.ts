@@ -125,7 +125,7 @@ describe.skipIf(!URL)("undoProposal", () => {
         database_id uuid NOT NULL REFERENCES user_databases(id) ON DELETE CASCADE,
         type ai_proposal_type NOT NULL, payload jsonb NOT NULL, freshness jsonb NOT NULL,
         status ai_proposal_status NOT NULL DEFAULT 'pending', undo_snapshot jsonb,
-        batch_id uuid NOT NULL DEFAULT gen_random_uuid(), replaces_id uuid, failure_message text,
+        batch_id uuid NOT NULL DEFAULT gen_random_uuid(), replaces_id uuid, conversation_id uuid, message_id uuid, failure_message text,
         created_at timestamptz NOT NULL DEFAULT now(), applied_at timestamptz, dismissed_at timestamptz,
         undone_at timestamptz, expires_at timestamptz NOT NULL
       );

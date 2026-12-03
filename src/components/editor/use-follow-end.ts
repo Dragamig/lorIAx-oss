@@ -26,7 +26,7 @@ export function isNearBottom(
 /**
  * Garde la vue collée au bas du conteneur quand le contenu grandit.
  *
- * Contrairement au modèle du chat (`help-assistant.tsx`), on ne ramène JAMAIS
+ * Contrairement au modèle du chat (`cinder-thread.tsx`), on ne ramène JAMAIS
  * l'utilisateur de force : s'il remonte, le suivi se met en veille et ne
  * reprend que lorsqu'il redescend sous le seuil. Le défilement est instantané
  * (« auto ») et non « smooth », sinon il lutte contre la frappe.

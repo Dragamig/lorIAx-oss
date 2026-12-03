@@ -1,4 +1,6 @@
 import { rowContextFromRequest } from "@/lib/databases/row-request-context";
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { NextResponse, type NextRequest } from "next/server";
 import { requireCrm } from "@/lib/crm/access";
 import { loadCrmContext } from "@/lib/crm/context";
@@ -19,6 +21,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ rowI
   return interactions ? NextResponse.json({ interactions }) : notFound();
 }
 
+// Forme précise validée par la couche métier (zod strict) ; ici : objet borné.
+const crmBodySchema = z.record(z.string().max(100), z.unknown());
+
 export async function POST(req: NextRequest, { params }: { params: Promise<{ rowId: string }> }) {
   const access = await requireCrm({ level: "member", requireEnabled: true }, req);
   if (!access.ok) return access.response;
@@ -27,7 +32,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ row
   const ctx = await loadCrmContext(access.orgId, access.user.id);
   if (!ctx) return notFound();
 
-  const raw = await req.json().catch(() => null);
+  const parsedBody = await parseJson(req, crmBodySchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const raw = parsedBody.data;
   const tz = new URL(req.url).searchParams.get("tz") ?? undefined;
   const result = await createInteraction(ctx, rowId, raw, {
     tz: tz && tz.length <= 64 ? tz : undefined,

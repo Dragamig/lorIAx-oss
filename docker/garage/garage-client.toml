@@ -4,7 +4,8 @@ db_engine = "sqlite"
 replication_factor = 1
 rpc_bind_addr = "0.0.0.0:13901"
 rpc_public_addr = "garage:3901"
-rpc_secret = "0000000000000000000000000000000000000000000000000000000000000000"
+# rpc_secret : fourni par la variable d'environnement GARAGE_RPC_SECRET (openssl rand -hex 32),
+# jamais écrit en dur dans ce fichier.
 
 [s3_api]
 s3_region = "garage"

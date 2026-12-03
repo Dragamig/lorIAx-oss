@@ -29,7 +29,7 @@ describe("POST /api/auth/register et politique d'inscription", () => {
       new Request("http://localhost/api/auth/register", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: "Test", email: "a@example.test", password: "motdepasse123" }),
+        body: JSON.stringify({ name: "Test", email: "a@example.test", password: "vK9#mQ2$xL7!pR4z" }),
       }),
     );
     expect(res.status).toBe(403);

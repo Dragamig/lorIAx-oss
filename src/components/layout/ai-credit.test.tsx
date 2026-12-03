@@ -13,7 +13,7 @@ vi.mock("swr", () => ({ default: () => ({ data: [] }) }));
 vi.mock("@/components/ui/user-avatar", () => ({ UserAvatar: () => null }));
 vi.mock("@/components/notifications/notifications-dropdown", () => ({ NotificationsDropdown: () => null }));
 vi.mock("@/components/onboarding/tour-context", () => ({ useTour: () => ({ open: vi.fn() }) }));
-vi.mock("@/components/help/help-assistant", () => ({ HelpAssistant: () => null }));
+vi.mock("@/components/cinder/cinder-button", () => ({ CinderButton: () => null }));
 vi.mock("@/components/ui/presence-badge", () => ({ PresenceBadge: () => null }));
 vi.mock("@/hooks/use-my-status", () => ({ useMyStatus: () => ({ effectiveStatus: "online" }) }));
 vi.mock("@/contexts/theme-context", () => ({ useTheme: () => ({ darkMode: false, toggleDarkMode: vi.fn() }) }));

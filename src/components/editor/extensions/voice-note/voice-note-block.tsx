@@ -135,7 +135,7 @@ function processFailureMessage(
             <>
               Choisissez-en un autre dans{" "}
               <Link
-                href="/admin/ai/providers"
+                href="/admin/ai/usage"
                 className="font-semibold underline underline-offset-2"
               >
                 Administration, IA
@@ -156,7 +156,7 @@ function processFailureMessage(
             <>
               changez le modèle de ce traitement dans{" "}
               <Link
-                href="/admin/ai/providers"
+                href="/admin/ai/usage"
                 className="font-semibold underline underline-offset-2"
               >
                 Administration, IA

@@ -119,3 +119,15 @@ describe("POST /api/data-proxy, cas google-sheets", () => {
     expect(String(target)).toContain("docs.google.com/spreadsheets/d/abc123XYZ/export");
   });
 });
+
+describe("POST /api/data-proxy, schéma strict du corps (ASVS V2.2.1)", () => {
+  it("refuse un champ inconnu sans émettre de requête", async () => {
+    const res = await call({ type: "rest-api", url: "https://exemple.test/a", headers: { X: "1" } });
+    expect(res.status).toBe(400);
+    expect(h.fetch).not.toHaveBeenCalled();
+  });
+  it("refuse une url de type faux", async () => {
+    const res = await call({ type: "rest-api", url: 42 });
+    expect(res.status).toBe(400);
+  });
+});

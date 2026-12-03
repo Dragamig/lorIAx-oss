@@ -164,6 +164,15 @@ async function main() {
     new Cron("15 3 * * *", () => runRowHistoryPurgeJob(), { protect: true });
   }
 
+  // Purge des conversations Cinder au-delà du délai de chaque organisation, chaque nuit à 03:45.
+  // Désactivable : AI_CONVERSATIONS_PURGE=off.
+  const { runConversationsPurgeJob, isConversationsPurgeDisabled } = await import("./src/lib/ai/cinder/history/purge");
+  if (isConversationsPurgeDisabled()) {
+    console.log("[ai-conversations] Purge désactivée (AI_CONVERSATIONS_PURGE=off)");
+  } else {
+    new Cron("45 3 * * *", () => runConversationsPurgeJob(), { protect: true });
+  }
+
   // Initialize Hocuspocus collaboration server
   const hocuspocus = createHocuspocusServer();
 

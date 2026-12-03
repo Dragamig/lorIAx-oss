@@ -7,40 +7,71 @@ const userMsg = {
   parts: [{ type: "text", text: "x" }],
 };
 
+const UUID = "3f2b8c1e-4a5d-4e6f-8a9b-0c1d2e3f4a5b";
+const msg = (t: string) => ({ role: "user", parts: [{ type: "text", text: t }] });
+
 describe("parseCinderBody", () => {
   it("accepts a valid body", () => {
-    const r = parseCinderBody({ messages: [userMsg], context: "/bases" }, "full");
+    const r = parseCinderBody({ messages: [userMsg], context: "/bases" });
     expect(r.ok).toBe(true);
     if (r.ok) {
-      expect(r.body.messages.length).toBe(1);
+      expect(r.body.mode === "stateless" && r.body.messages.length).toBe(1);
       expect(r.body.context).toBe("/bases");
     }
   });
 
   it("rejects empty or missing messages", () => {
     const expected = { ok: false, status: 400, message: "Messages array required" };
-    expect(parseCinderBody({ messages: [] }, "full")).toEqual(expected);
-    expect(parseCinderBody({}, "full")).toEqual(expected);
-    expect(parseCinderBody(null, "full")).toEqual(expected);
+    expect(parseCinderBody({ messages: [] })).toEqual(expected);
+    expect(parseCinderBody({})).toEqual(expected);
+    expect(parseCinderBody(null)).toEqual(expected);
   });
 
-  it("rejects conversationId together with messages", () => {
-    const r = parseCinderBody({ messages: [userMsg], conversationId: "c1" }, "full");
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.status).toBe(400);
+  it("stateless body has mode stateless", () => {
+    const r = parseCinderBody({ messages: [userMsg] });
+    expect(r.ok && r.body.mode).toBe("stateless");
   });
 
-  it("rejects conversationId alone and newConversation alone", () => {
-    for (const raw of [{ conversationId: "c1" }, { newConversation: true }]) {
-      const r = parseCinderBody(raw, "full");
-      expect(r).toEqual({ ok: false, status: 400, message: "Historique non disponible" });
+  it("history mode with conversationId", () => {
+    const r = parseCinderBody({ conversationId: UUID, message: msg("  salut "), context: "/x" });
+    expect(r).toEqual({
+      ok: true,
+      body: { mode: "history", conversationId: UUID, text: "salut", context: "/x" },
+    });
+  });
+
+  it("history mode with newConversation gives null id and ignores non text parts", () => {
+    const r = parseCinderBody(
+      { newConversation: true, message: { role: "user", parts: [{ type: "step-start" }, { type: "text", text: "a" }] } }
+    );
+    expect(r.ok && r.body.mode === "history" && r.body.conversationId).toBeNull();
+    expect(r.ok && r.body.mode === "history" && r.body.text).toBe("a");
+  });
+
+  it("strips NUL characters from the user text", () => {
+    const r = parseCinderBody({ newConversation: true, message: msg("a\u0000b") });
+    expect(r.ok && r.body.mode === "history" && r.body.text).toBe("ab");
+  });
+
+  it("rejects forged history bodies", () => {
+    const bad: unknown[] = [
+      { conversationId: UUID, messages: [userMsg], message: msg("a") },
+      { newConversation: true, messages: [userMsg], message: msg("a") },
+      { conversationId: "abc", message: msg("a") },
+      { conversationId: UUID, newConversation: true, message: msg("a") },
+      { conversationId: UUID, message: { role: "assistant", parts: [{ type: "text", text: "a" }] } },
+      { conversationId: UUID, message: msg("") },
+      { conversationId: UUID, message: msg("   ") },
+      { conversationId: UUID, message: msg("a".repeat(20001)) },
+      { conversationId: UUID },
+      { newConversation: false, message: msg("a") },
+    ];
+    for (const raw of bad) {
+      const r = parseCinderBody(raw);
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.status).toBe(400);
     }
-  });
-
-  it("help-alias scope ignores context", () => {
-    const r = parseCinderBody({ messages: [userMsg], context: "/bases" }, "help-alias");
-    expect(r.ok).toBe(true);
-    if (r.ok) expect(r.body.context).toBe("");
+    expect(parseCinderBody({ conversationId: UUID, message: msg("a".repeat(20000)) }).ok).toBe(true);
   });
 });
 

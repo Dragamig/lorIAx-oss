@@ -49,7 +49,7 @@ vi.mock("@/lib/org/get-request-org", () => ({
 }));
 
 vi.mock("@/lib/auth/check-access", () => ({
-  getAccessibleSpaceIds: vi.fn().mockResolvedValue(["space-a"]),
+  getAccessibleSpaceIds: vi.fn().mockResolvedValue(["0000006b-0000-4000-8000-00000000006b"]),
 }));
 
 vi.mock("@/lib/db", () => ({ db: makeChainableMock() }));
@@ -72,8 +72,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   selectCall = 0;
   sheetRows = [];
-  spaceRows = [{ id: "space-a" }];
-  mockAccessible.mockResolvedValue(["space-a"]);
+  spaceRows = [{ id: "0000006b-0000-4000-8000-00000000006b" }];
+  mockAccessible.mockResolvedValue(["0000006b-0000-4000-8000-00000000006b"]);
 });
 
 describe("GET /api/spreadsheet/[sheetId]", () => {
@@ -85,14 +85,14 @@ describe("GET /api/spreadsheet/[sheetId]", () => {
   });
 
   it("répond 404 si l'espace du tableur n'est pas accessible", async () => {
-    sheetRows = [{ data: JSON.stringify({ id: "wb" }), spaceId: "space-org-b" }];
+    sheetRows = [{ data: JSON.stringify({ id: "wb" }), spaceId: "0000006c-0000-4000-8000-00000000006c" }];
     const { GET } = await import("@/app/api/spreadsheet/[sheetId]/route");
     const res = await GET(new NextRequest("http://localhost/x") as never, newCtx());
     expect(res.status).toBe(404);
   });
 
   it("répond 200 si l'espace du tableur est accessible", async () => {
-    sheetRows = [{ data: JSON.stringify({ id: "wb" }), spaceId: "space-a" }];
+    sheetRows = [{ data: JSON.stringify({ id: "wb" }), spaceId: "0000006b-0000-4000-8000-00000000006b" }];
     const { GET } = await import("@/app/api/spreadsheet/[sheetId]/route");
     const res = await GET(new NextRequest("http://localhost/x") as never, newCtx());
     expect(res.status).toBe(200);
@@ -111,13 +111,13 @@ describe("PUT /api/spreadsheet/[sheetId]", () => {
   it("répond 403 sur une ligne existante sans espace (fail-closed, pas d'écrasement)", async () => {
     sheetRows = [{ spaceId: null }];
     const { PUT } = await import("@/app/api/spreadsheet/[sheetId]/route");
-    const res = await PUT(putReq({ data: { id: "wb" }, spaceId: "space-a" }) as never, newCtx());
+    const res = await PUT(putReq({ data: { id: "wb" }, spaceId: "0000006b-0000-4000-8000-00000000006b" }) as never, newCtx());
     expect(res.status).toBe(403);
     expect(insertValues).not.toHaveBeenCalled();
   });
 
   it("répond 403 si l'espace de la ligne existante n'est pas accessible", async () => {
-    sheetRows = [{ spaceId: "space-org-b" }];
+    sheetRows = [{ spaceId: "0000006c-0000-4000-8000-00000000006c" }];
     const { PUT } = await import("@/app/api/spreadsheet/[sheetId]/route");
     const res = await PUT(putReq({ data: { id: "wb" } }) as never, newCtx());
     expect(res.status).toBe(403);
@@ -127,23 +127,23 @@ describe("PUT /api/spreadsheet/[sheetId]", () => {
   it("crée le tableur avec son spaceId quand l'espace est accessible", async () => {
     sheetRows = [];
     const { PUT } = await import("@/app/api/spreadsheet/[sheetId]/route");
-    const res = await PUT(putReq({ data: { id: "wb" }, spaceId: "space-a" }) as never, newCtx());
+    const res = await PUT(putReq({ data: { id: "wb" }, spaceId: "0000006b-0000-4000-8000-00000000006b" }) as never, newCtx());
     expect(res.status).toBe(200);
     expect(insertValues).toHaveBeenCalledWith(
-      expect.objectContaining({ sheetId: "sheet-1", spaceId: "space-a" })
+      expect.objectContaining({ sheetId: "sheet-1", spaceId: "0000006b-0000-4000-8000-00000000006b" })
     );
   });
 
   it("ignore un spaceId du corps différent de celui stocké (pas de reparentage)", async () => {
-    sheetRows = [{ spaceId: "space-a" }];
+    sheetRows = [{ spaceId: "0000006b-0000-4000-8000-00000000006b" }];
     const { PUT } = await import("@/app/api/spreadsheet/[sheetId]/route");
     const res = await PUT(
-      putReq({ data: { id: "wb" }, spaceId: "space-org-b" }) as never,
+      putReq({ data: { id: "wb" }, spaceId: "0000006c-0000-4000-8000-00000000006c" }) as never,
       newCtx()
     );
     expect(res.status).toBe(200);
     expect(insertValues).toHaveBeenCalledWith(
-      expect.objectContaining({ spaceId: "space-a" })
+      expect.objectContaining({ spaceId: "0000006b-0000-4000-8000-00000000006b" })
     );
   });
 });

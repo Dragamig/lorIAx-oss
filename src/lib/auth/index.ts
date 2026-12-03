@@ -7,8 +7,22 @@ import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import type { SessionUser } from "@/types";
 import logger from "@/lib/logger";
+import { auditSecurity } from "@/lib/audit/security-events";
 import { INCLUDED_MODULE_IDS } from "@/lib/modules/registry.generated";
-import { EmailNotVerifiedError } from "@/lib/auth/errors";
+import {
+  EmailNotVerifiedError,
+  MfaInvalidCodeError,
+  MfaLockedError,
+  MfaRequiredError,
+} from "@/lib/auth/errors";
+import { hasVerifiedFactor, verifySecondFactor } from "@/lib/auth/mfa/service";
+import { beginPasskeyLogin } from "@/lib/auth/mfa/passkey";
+import { mfaEnrollmentRequired } from "@/lib/auth/mfa/policy";
+import {
+  createAuthSession,
+  isAuthSessionActive,
+  revokeAuthSession,
+} from "@/lib/auth/session-store";
 import {
   AUTH_ACCOUNT_TIERS,
   AUTH_FAILURE_TIERS,
@@ -17,9 +31,21 @@ import {
   consumeQuota,
   getClientIpOrNull,
   ipKeyPart,
+  isQuotaExceeded,
   peekQuotaExceeded,
   resetQuota,
 } from "@/lib/rate-limit";
+
+/**
+ * Paliers du second facteur (V6.3.3), par compte : 5 essais par 5 minutes puis
+ * 10 par heure. Plus serrés que le mot de passe, car l'espace d'un code à
+ * 6 chiffres est petit. Seuls les échecs comptent ; un succès remet à zéro.
+ */
+const MFA_TIERS = [
+  { maxRequests: 5, windowMs: 5 * 60 * 1000 },
+  { maxRequests: 10, windowMs: 60 * 60 * 1000 },
+] as const;
+const mfaQuotaKey = (email: string) => `mfa:acct:${authIdentityBucket(email)}`;
 
 // ─── AZ-04 : limitation de débit et verrouillage progressif de la connexion ──
 
@@ -153,7 +179,7 @@ async function resetLoginQuota(email: string, request?: unknown): Promise<void> 
  * déduire de la réponse.
  */
 export async function authorizeCredentials(
-  credentials: Partial<Record<"email" | "password", unknown>>,
+  credentials: Partial<Record<"email" | "password" | "totp" | "backupCode" | "passkey", unknown>>,
   request?: unknown
 ) {
   if (!credentials?.email || !credentials?.password) return null;
@@ -167,6 +193,7 @@ export async function authorizeCredentials(
       { emailBucket: authIdentityBucket(email) },
       "[auth] Tentative de connexion refusée : quota dépassé"
     );
+    auditSecurity("login_rate_limited", { result: "denied", email, request });
     return null;
   }
 
@@ -177,12 +204,77 @@ export async function authorizeCredentials(
   if (user && "unverified" in user) throw new EmailNotVerifiedError();
 
   if (user) {
+    // Second facteur (V6.3.3) : sans code, aucun jeton n'est émis.
+    if (await hasVerifiedFactor(user.id)) {
+      const totp = typeof credentials.totp === "string" ? credentials.totp.trim() : "";
+      const backupCode =
+        typeof credentials.backupCode === "string" ? credentials.backupCode.trim() : "";
+      const passkey =
+        typeof credentials.passkey === "string" ? credentials.passkey.trim() : "";
+      if (!totp && !backupCode && !passkey) throw new MfaRequiredError();
+
+      const quotaKey = mfaQuotaKey(email);
+      // Consommation AVANT vérification (atomique par palier) : une rafale
+      // parallèle ne peut pas passer entre la consultation et l'écriture.
+      // Un succès rembourse (resetQuota plus bas).
+      if (await isQuotaExceeded(quotaKey, MFA_TIERS)) {
+        logger.warn({ emailBucket: authIdentityBucket(email) }, "[auth] Second facteur verrouillé");
+        auditSecurity("mfa_locked", { userId: user.id, result: "denied", email, request });
+        throw new MfaLockedError();
+      }
+      const second = await verifySecondFactor(
+        user.id,
+        passkey ? { passkey } : totp ? { totp } : { backupCode },
+      );
+      if (!second.ok) {
+        auditSecurity("mfa_failed", {
+          userId: user.id,
+          result: "failure",
+          email,
+          request,
+          details: { method: passkey ? "passkey" : totp ? "totp" : "backup" },
+        });
+        throw new MfaInvalidCodeError();
+      }
+      await resetQuota(quotaKey, MFA_TIERS);
+      auditSecurity("mfa_success", {
+        userId: user.id,
+        result: "success",
+        email,
+        request,
+        details: { method: second.method },
+      });
+    }
     await resetLoginQuota(email, request);
+    auditSecurity("login_success", { userId: user.id, result: "success", email, request });
     return user;
   }
 
   await recordLoginFailure(email, request);
+  // Identique pour un mot de passe faux et un compte inconnu : userId null.
+  auditSecurity("login_failed", { result: "failure", email, request });
   return null;
+}
+
+/**
+ * Options d'authentification d'une clé d'accès, émises seulement après un mot
+ * de passe correct. Mêmes quotas que la connexion ; tout refus (mot de passe
+ * faux, quota, compte sans clé) rend `null`, indistinguable de l'extérieur.
+ */
+export async function passkeyLoginOptions(
+  rawEmail: string,
+  password: string,
+  request?: unknown,
+) {
+  const email = rawEmail.toLowerCase().trim();
+  if (await isLoginQuotaExceeded(email, request)) return null;
+  const user = await verifyCredentials(email, password);
+  if (!user || "unverified" in user) {
+    await recordLoginFailure(email, request);
+    return null;
+  }
+  if (await peekQuotaExceeded(mfaQuotaKey(email), MFA_TIERS)) return null;
+  return beginPasskeyLogin(user.id);
 }
 
 /** Vérification proprement dite, locale puis LDAP. Ne touche pas aux quotas. */
@@ -256,6 +348,8 @@ interface AuthUserState {
   capabilities: (typeof users.$inferSelect)["capabilities"];
   avatarUrl: string | null;
   mustResetPassword: boolean;
+  /** Admin ou super_admin sans facteur MFA vérifié : enrôlement obligatoire. */
+  mfaEnrollRequired: boolean;
   /** Horodatage d'invalidation en SECONDES, arrondi à l'INFÉRIEUR, pour être
    *  comparable à `token.iat` que NextAuth exprime en secondes. */
   tokenInvalidatedAt: number | null;
@@ -322,6 +416,12 @@ function toEpochSeconds(value: Date | string | number | null | undefined): numbe
   return ms === null ? null : Math.floor(ms / 1000);
 }
 
+/** N'interroge la table des facteurs que pour les rôles soumis à l'obligation. */
+async function computeMfaEnrollRequired(userId: string, globalRole: string | null): Promise<boolean> {
+  if (!mfaEnrollmentRequired(globalRole, false)) return false;
+  return mfaEnrollmentRequired(globalRole, await hasVerifiedFactor(userId));
+}
+
 export async function readAuthUserState(userId: string): Promise<AuthUserState | null> {
   const ttl = userStateCacheTtlMs();
   const now = Date.now();
@@ -349,6 +449,7 @@ export async function readAuthUserState(userId: string): Promise<AuthUserState |
         capabilities: dbUser.capabilities ?? [],
         avatarUrl: dbUser.avatarUrl ?? null,
         mustResetPassword: dbUser.mustResetPassword ?? false,
+        mfaEnrollRequired: await computeMfaEnrollRequired(userId, dbUser.globalRole),
         tokenInvalidatedAt: toEpochSeconds(dbUser.tokenInvalidatedAt),
         tokenInvalidatedAtMs: toEpochMs(dbUser.tokenInvalidatedAt),
       }
@@ -360,6 +461,25 @@ export async function readAuthUserState(userId: string): Promise<AuthUserState |
   }
 
   return state;
+}
+
+/**
+ * Durée absolue d'une session depuis la connexion (ASVS V7.3.2). Le JWT est
+ * renouvelé à l'usage (fenêtre glissante de 24 h) : sans ce plafond, une
+ * session active ne se terminerait jamais.
+ */
+/** Durée de grâce d'un jeton sans `sid`, comptée depuis son premier passage (`legacySeenAt`). */
+export const LEGACY_TOKEN_GRACE_MS = 24 * 60 * 60 * 1000;
+
+export const AUTH_SESSION_ABSOLUTE_MAX_MS = 7 * 24 * 60 * 60 * 1000;
+
+async function currentUserAgent(): Promise<string | undefined> {
+  try {
+    const { headers } = await import("next/headers");
+    return (await headers()).get("user-agent") ?? undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -396,12 +516,16 @@ export async function jwtCallback({
       token.capabilities = dbUser.capabilities ?? [];
       token.avatarUrl = dbUser.avatarUrl;
       token.mustResetPassword = dbUser.mustResetPassword ?? false;
+      token.mfaEnrollRequired = await computeMfaEnrollRequired(dbUser.id, dbUser.globalRole);
       token.tokenInvalidatedAt = toEpochSeconds(dbUser.tokenInvalidatedAt) ?? undefined;
       token.tokenInvalidatedAtMs = toEpochMs(dbUser.tokenInvalidatedAt) ?? undefined;
       // Instant d'émission à la milliseconde : `iat` est en secondes, sa
       // granularité rendait indécidable l'ordre entre une émission et une
       // invalidation survenues dans la même seconde.
       token.iatMs = Date.now();
+      // Session enregistrée côté serveur : révocable (V7.4.1), plafonnée (V7.3.2).
+      token.sid = await createAuthSession(dbUser.id, await currentUserAgent());
+      token.authTime = token.iatMs;
 
       const [membership] = await db
         .select({ slug: organizations.slug })
@@ -415,6 +539,21 @@ export async function jwtCallback({
     return token;
   }
 
+  // Session révoquée ou plafond de durée absolue atteint. Les jetons émis
+  // avant l'introduction du `sid` n'en portent pas. Auth.js ré-encode le cookie
+  // à chaque `auth()` (session glissante) : ils ne s'éteignent donc pas d'eux-mêmes.
+  // Tolérés 24 h après leur premier passage (claim `legacySeenAt`), puis reconnexion exigée.
+  if (typeof token.sid !== "string") {
+    const now = Date.now();
+    if (typeof token.legacySeenAt !== "number") token.legacySeenAt = now;
+    else if (now - token.legacySeenAt > LEGACY_TOKEN_GRACE_MS) return null;
+  }
+  if (typeof token.sid === "string") {
+    const authTime = typeof token.authTime === "number" ? token.authTime : 0;
+    if (Date.now() - authTime > AUTH_SESSION_ABSOLUTE_MAX_MS) return null;
+    if (!(await isAuthSessionActive(token.sid))) return null;
+  }
+
   if (typeof token.id === "string") {
     const state = await readAuthUserState(token.id);
     // Utilisateur supprimé entre-temps : plus de session.
@@ -424,6 +563,7 @@ export async function jwtCallback({
     token.capabilities = state.capabilities;
     token.avatarUrl = state.avatarUrl;
     token.mustResetPassword = state.mustResetPassword;
+    token.mfaEnrollRequired = state.mfaEnrollRequired;
     token.tokenInvalidatedAt = state.tokenInvalidatedAt ?? undefined;
     token.tokenInvalidatedAtMs = state.tokenInvalidatedAtMs ?? undefined;
   }
@@ -471,10 +611,30 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       credentials: {
         email: { label: "Email", type: "email" },
         password: { label: "Mot de passe", type: "password" },
+        totp: { label: "Code à 6 chiffres", type: "text" },
+        backupCode: { label: "Code de secours", type: "text" },
+        passkey: { label: "Assertion de clé d'accès", type: "text" },
       },
       authorize: (credentials, request) => authorizeCredentials(credentials, request),
     }),
   ],
+  events: {
+    // Déconnexion : la session est révoquée côté serveur (un cookie copié ne survit pas).
+    async signOut(message) {
+      const token = "token" in message ? message.token : null;
+      auditSecurity("logout", {
+        userId: typeof token?.id === "string" ? token.id : null,
+        result: "success",
+      });
+      if (token && typeof token.sid === "string") {
+        try {
+          await revokeAuthSession(token.sid);
+        } catch (err) {
+          logger.error({ err }, "auth_sessions: révocation à la déconnexion échouée");
+        }
+      }
+    },
+  },
   callbacks: {
     jwt: (params) =>
       jwtCallback(
@@ -484,10 +644,14 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       if (token && session.user) {
         const user = session.user as unknown as SessionUser;
         user.id = token.id as string;
+        (user as unknown as { sid?: string }).sid = typeof token.sid === "string" ? token.sid : undefined;
+        (user as unknown as { authTime?: number }).authTime =
+          typeof token.authTime === "number" ? token.authTime : undefined;
         user.globalRole = token.globalRole as SessionUser["globalRole"];
         user.capabilities = (token.capabilities as SessionUser["capabilities"]) ?? [];
         user.avatarUrl = token.avatarUrl as string | null;
         user.mustResetPassword = token.mustResetPassword as boolean | undefined;
+        user.mfaEnrollRequired = (token.mfaEnrollRequired as boolean | undefined) ?? false;
       }
       return session;
     },

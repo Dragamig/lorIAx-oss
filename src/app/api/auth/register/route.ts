@@ -1,3 +1,4 @@
+import { validateNewPassword } from "@/lib/auth/password-policy";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { users, spaces } from "@/lib/db/schema";
@@ -13,6 +14,7 @@ import { ensurePersonalCalendar } from "@/lib/calendar/auto-provision";
 import { getHooks } from "@/lib/modules/hooks";
 import { getDefaultOrgId } from "@/lib/org/get-org-id";
 import { sendEmail } from "@/lib/email/send";
+import { textToHtml } from "@/lib/email/templates/base-layout";
 import { getRegistrationRefusal } from "@/lib/auth/registration-policy";
 import { isRegistrationOpen } from "@/lib/auth/registration-setting";
 import { sendVerificationEmail } from "@/lib/auth/email-verification";
@@ -62,7 +64,7 @@ async function notifyExistingAccount(email: string): Promise<void> {
     await sendEmail({
       to: email,
       subject: "Tentative d'inscription avec ton adresse",
-      html: text.split("\n").map((line) => `<p>${line}</p>`).join(""),
+      html: textToHtml(text),
       text,
     });
   } catch (err) {
@@ -139,6 +141,10 @@ export async function POST(request: Request) {
     }
 
     const { name, password } = parsed.data;
+    const passwordCheck = validateNewPassword(password);
+    if (!passwordCheck.ok) {
+      return NextResponse.json({ error: passwordCheck.error }, { status: 400 });
+    }
     const email = parsed.data.email.toLowerCase().trim();
 
     // Palier par adresse électronique : toujours actif, y compris sans adresse

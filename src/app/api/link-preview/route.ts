@@ -1,3 +1,5 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { validateExternalUrl } from "@/lib/security/url-validator";
@@ -11,13 +13,19 @@ const MAX_PREVIEW_BYTES = 10 * 1024 * 1024;
 /** Strip HTML tags and decode common entities to prevent stored XSS via metadata. */
 function stripHtml(value: string | undefined | null): string | undefined {
   if (!value) return undefined;
-  return value
-    .replace(/<[^>]*>/g, "")
+  // Decode entities first (&amp; last to avoid double unescaping), then strip tags until stable.
+  let out = value
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&")
     .replace(/&quot;/g, '"')
-    .replace(/&#x27;/g, "'");
+    .replace(/&#x27;/g, "'")
+    .replace(/&amp;/g, "&");
+  let prev: string;
+  do {
+    prev = out;
+    out = out.replace(/<[^>]*>/g, "");
+  } while (out !== prev);
+  return out.replace(/[<>]/g, "");
 }
 
 // Cache en mémoire avec TTL de 24h
@@ -35,19 +43,17 @@ setInterval(() => {
   }
 }, 60 * 60 * 1000).unref();
 
+const linkPreviewSchema = z.object({ url: z.string().max(2048) }).strict();
+
 export async function POST(request: NextRequest) {
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
   }
 
-  let url: string;
-  try {
-    const body = await request.json();
-    url = body.url;
-  } catch {
-    return NextResponse.json({ error: "Corps de requête invalide" }, { status: 400 });
-  }
+  const parsedBody = await parseJson(request, linkPreviewSchema);
+  if (!parsedBody.ok) return parsedBody.response;
+  const url = parsedBody.data.url;
 
   if (!url || typeof url !== "string") {
     return NextResponse.json({ error: "URL manquante" }, { status: 400 });

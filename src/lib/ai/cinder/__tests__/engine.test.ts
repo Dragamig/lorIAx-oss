@@ -9,18 +9,24 @@ const h = vi.hoisted(() => ({
   withFallback: vi.fn(),
   plain: vi.fn(),
   searchKb: vi.fn(),
+  kbEmbed: vi.fn(),
   media: vi.fn(),
   logAIUsage: vi.fn(),
   convert: vi.fn(),
   helpEnabled: true,
+  neutralHooks: false,
   rateOk: true,
   quotaOk: true,
-  assistantConfigured: true,
+  providerConfigured: true,
   getAccessibleSpaceIds: vi.fn(),
+  logInfo: vi.fn(),
 }));
 
 const USER = { id: "u1", email: "a@b.c", name: "A", role: "user" };
 
+vi.mock("@/lib/logger", () => ({
+  logger: { info: h.logInfo, error: vi.fn(), warn: vi.fn() },
+}));
 vi.mock("ai", () => ({
   streamText: h.streamText,
   convertToModelMessages: (...a: unknown[]) => h.convert(...a),
@@ -32,9 +38,10 @@ vi.mock("@/lib/auth/get-user", () => ({ getSessionUser: vi.fn(async () => USER) 
 vi.mock("@/lib/ai/provider-resolver", () => ({
   getLanguageModelForUsageInOrg: h.plain,
   getLanguageModelForUsageWithFallbackInOrg: h.withFallback,
-  isAnyAIProviderConfigured: vi.fn(async () => true),
-  isAiConfiguredForAssistant: vi.fn(async () => h.assistantConfigured),
+  isAnyAIProviderConfigured: vi.fn(async () => h.providerConfigured),
+  resolveProviderLocalityInOrg: vi.fn(async () => "local"),
 }));
+// Filet du test « help_assistant_enabled coupé » : échouerait si le moteur réintroduisait le contrôle.
 vi.mock("@/lib/help/settings", () => ({ isHelpAssistantEnabled: vi.fn(async () => h.helpEnabled) }));
 vi.mock("@/lib/org/get-request-org", () => ({ getRequestOrgId: vi.fn(async () => h.orgId) }));
 vi.mock("@/lib/ai/quota-checker", () => ({
@@ -56,7 +63,10 @@ vi.mock("@/lib/settings/system-settings", () => ({
   getSetting: vi.fn(async () => h.settings),
   setSetting: vi.fn(),
 }));
-vi.mock("@/lib/kb/kb", () => ({ searchKb: (...a: unknown[]) => h.searchKb(...a) }));
+vi.mock("@/lib/kb/kb", () => ({
+  searchKb: (...a: unknown[]) => h.searchKb(...a),
+  isKbEmbeddingConfigured: () => h.kbEmbed(),
+}));
 vi.mock("@/lib/db", () => ({
   db: { select: () => ({ from: () => ({ where: () => ({ orderBy: () => ({ limit: async () => [] }) }) }) }) },
 }));
@@ -75,7 +85,7 @@ vi.mock("@/lib/media/ai/content-search", () => ({ buildMediaChatContext: h.media
 vi.mock("@/lib/modules/hooks", () => ({
   getHooks: () => ({
     help: {
-      tools: () => ({ hook_tool: {} }),
+      tools: () => (h.neutralHooks ? {} : { hook_tool: {}, report_bug: {} }),
       systemPromptAddendum: () => "",
       unansweredHint: () => "",
     },
@@ -99,8 +109,7 @@ const MSG = "quelle est la politique de congés ?";
 const make = (body: unknown) =>
   new NextRequest("http://localhost/api/ai/chat", { method: "POST", body: JSON.stringify(body) });
 const std = () => make({ messages: [{ role: "user", content: MSG }] });
-const full = (r: NextRequest = std()) => handleCinderRequest(r, { scope: "full" });
-const alias = (r: NextRequest = std()) => handleCinderRequest(r, { scope: "help-alias" });
+const full = (r: NextRequest = std()) => handleCinderRequest(r);
 const sys = () => h.streamText.mock.calls[0][0].system as string;
 
 beforeEach(() => {
@@ -111,23 +120,26 @@ beforeEach(() => {
   h.streamText.mockReset().mockReturnValue({ toUIMessageStreamResponse: () => new Response("ok") });
   h.createChatTools.mockReset().mockImplementation(() => Object.fromEntries(BASE.map((n) => [n, {}])));
   h.searchKb.mockReset().mockResolvedValue([]);
+  h.kbEmbed.mockReset().mockResolvedValue(true);
   h.media.mockReset().mockResolvedValue("");
   h.logAIUsage.mockReset();
+  h.logInfo.mockReset();
   h.convert.mockReset().mockResolvedValue([]);
   h.getAccessibleSpaceIds.mockReset().mockResolvedValue(["s1"]);
   h.orgId = "org-1";
   h.settings = null;
   h.helpEnabled = true;
+  h.neutralHooks = false;
   h.rateOk = true;
   h.quotaOk = true;
-  h.assistantConfigured = true;
+  h.providerConfigured = true;
 });
 
-describe("handleCinderRequest, scope full", () => {
+describe("handleCinderRequest", () => {
   it("avec organisation : 8 outils, search_help, hook_tool, stopWhen", async () => {
     await full();
     const arg = h.streamText.mock.calls[0][0];
-    expect(Object.keys(arg.tools).sort()).toEqual([...BASE, "search_help", "hook_tool"].sort());
+    expect(Object.keys(arg.tools).sort()).toEqual([...BASE, "search_help", "hook_tool", "report_bug"].sort());
     expect(arg.stopWhen).toEqual({ stepCount: 6 });
     expect(arg.system).toContain("cliquez sur Appliquer");
   });
@@ -136,7 +148,7 @@ describe("handleCinderRequest, scope full", () => {
     h.orgId = null;
     await full();
     const arg = h.streamText.mock.calls[0][0];
-    expect(Object.keys(arg.tools).sort()).toEqual(["hook_tool", "search_help"]);
+    expect(Object.keys(arg.tools).sort()).toEqual(["hook_tool", "report_bug", "search_help"]);
     expect(h.createChatTools).not.toHaveBeenCalled();
     expect(arg.stopWhen).toEqual({ stepCount: 6 });
     expect(arg.system).not.toContain("cliquez sur Appliquer");
@@ -146,14 +158,14 @@ describe("handleCinderRequest, scope full", () => {
     h.settings = { actionsEnabled: false };
     await full();
     const arg = h.streamText.mock.calls[0][0];
-    expect(Object.keys(arg.tools).sort()).toEqual(["hook_tool", "search_help"]);
+    expect(Object.keys(arg.tools).sort()).toEqual(["hook_tool", "report_bug", "search_help"]);
     expect(h.createChatTools).not.toHaveBeenCalled();
     arg.onFinish({ usage: {} });
     expect(h.logAIUsage.mock.calls[0][0].usageType).toBe("chat");
   });
 
   it("KB injectée : searchKb(message, 3, user) et <product_docs>", async () => {
-    h.searchKb.mockResolvedValue([{ chunkText: "Menu Réglages" }]);
+    h.searchKb.mockResolvedValue([{ chunkText: "Menu Réglages Salesforce", score: 0.8, rerankScore: 0.99 }]);
     await full();
     expect(h.searchKb).toHaveBeenCalledWith(MSG, 3, "u1");
     expect(sys()).toContain("<product_docs>\nExtraits");
@@ -165,6 +177,127 @@ describe("handleCinderRequest, scope full", () => {
     const res = await full();
     expect(res.status).toBe(200);
     expect(sys()).not.toContain("<product_docs>\nExtraits");
+  });
+
+  it("hits sous le seuil : <product_docs_status> avec directive, sans fiche", async () => {
+    h.searchKb.mockResolvedValue([{ chunkText: "Fiche hors sujet", score: 0.1, rerankScore: 0.03 }]);
+    await full();
+    expect(sys()).toContain("<product_docs_status>");
+    expect(sys()).toContain("n'affirme aucune caractéristique du produit");
+    expect(sys()).not.toContain("Fiche hors sujet");
+    expect(sys()).not.toContain("<product_docs>\nExtraits");
+  });
+
+  it("hit pertinent : <product_docs> sans directive d'aveu", async () => {
+    h.searchKb.mockResolvedValue([{ chunkText: "Menu Réglages Salesforce", score: 0.8, rerankScore: 0.99 }]);
+    await full();
+    expect(sys()).toContain("<product_docs>\nExtraits");
+    expect(sys()).not.toContain("<product_docs_status>");
+  });
+
+  it("sans embeddings : pas de directive sans hit", async () => {
+    h.kbEmbed.mockResolvedValue(false);
+    h.searchKb.mockResolvedValue([]);
+    await full();
+    expect(sys()).not.toContain("<product_docs_status>");
+  });
+
+  it("message trop court : pas de directive", async () => {
+    await full(make({ messages: [{ role: "user", content: "ok" }] }));
+    expect(sys()).not.toContain("<product_docs_status>");
+  });
+
+  describe("journal de calibration", () => {
+    const SF = "Est-ce que LorIAx s'intègre avec Salesforce ?";
+    const gateCall = () => h.logInfo.mock.calls.find((c) => c[1] === "[Cinder] doc-gate");
+
+    it("journalise scores, seuil, décision, sans la question ni la doc", async () => {
+      h.searchKb.mockResolvedValue([{ chunkText: "Fiche secrete hors sujet", score: 0.6, rerankScore: 0.03 }]);
+      await full(make({ messages: [{ role: "user", content: SF }] }));
+      const call = gateCall();
+      expect(call).toBeDefined();
+      expect(call![0]).toEqual({
+        bestScore: 0.6,
+        bestRerankScore: 0.03,
+        signal: "rerank",
+        minRerank: 0.5,
+        confident: false,
+        missingTools: [],
+        mode: "vector",
+        directiveInjected: true,
+        forcedSearchHelp: true,
+      });
+      const dump = JSON.stringify(call);
+      expect(dump).not.toContain("Salesforce");
+      expect(dump).not.toContain("secrete");
+      expect(dump).not.toContain("u1");
+    });
+
+    it("Slack faux positif : non confiant, outil manquant journalisé", async () => {
+      h.searchKb.mockResolvedValue([{ chunkText: "Notifications internes", score: 0.7, rerankScore: 0.99 }]);
+      await full(make({ messages: [{ role: "user", content: "Intégration Slack ?" }] }));
+      expect(gateCall()![0]).toMatchObject({ confident: false, missingTools: ["slack"] });
+    });
+
+    it("sans embeddings : mode lexical, ni directive ni forçage", async () => {
+      h.kbEmbed.mockResolvedValue(false);
+      await full(make({ messages: [{ role: "user", content: SF }] }));
+      expect(gateCall()![0]).toMatchObject({
+        mode: "lexical",
+        directiveInjected: false,
+        forcedSearchHelp: false,
+      });
+    });
+
+    it("doc confiante : pas de directive ni de forçage", async () => {
+      h.searchKb.mockResolvedValue([{ chunkText: "Menu Réglages Salesforce", score: 0.8, rerankScore: 0.99 }]);
+      await full(make({ messages: [{ role: "user", content: SF }] }));
+      expect(gateCall()![0]).toMatchObject({
+        bestScore: 0.8,
+        confident: true,
+        directiveInjected: false,
+        forcedSearchHelp: false,
+      });
+    });
+  });
+
+  describe("prepareStep", () => {
+    const SF = "Est-ce que LorIAx s'intègre avec Salesforce ?";
+    const run = async (text: string) => {
+      await full(make({ messages: [{ role: "user", content: text }] }));
+      return h.streamText.mock.calls[0][0];
+    };
+
+    it("force search_help au pas 0 avec doc faible et question produit", async () => {
+      const arg = await run(SF);
+      expect(arg.stopWhen).toEqual({ stepCount: 6 });
+      expect(arg.prepareStep({ stepNumber: 0 })).toEqual({
+        toolChoice: { type: "tool", toolName: "search_help" },
+      });
+      expect(arg.prepareStep({ stepNumber: 1 })).toBeUndefined();
+    });
+
+    it("sans embeddings : ne force rien pour Salesforce", async () => {
+      h.kbEmbed.mockResolvedValue(false);
+      const arg = await run(SF);
+      expect(arg.prepareStep({ stepNumber: 0 })).toBeUndefined();
+    });
+
+    it("ne force rien hors produit", async () => {
+      const arg = await run("rédige un mail de relance");
+      expect(arg.prepareStep({ stepNumber: 0 })).toBeUndefined();
+    });
+
+    it("ne force rien quand la doc est confiante", async () => {
+      h.searchKb.mockResolvedValue([{ chunkText: "Menu Réglages Salesforce", score: 0.8, rerankScore: 0.99 }]);
+      const arg = await run(SF);
+      expect(arg.prepareStep({ stepNumber: 0 })).toBeUndefined();
+    });
+
+    it("ne force rien sur un message de 3 caractères ou moins", async () => {
+      const arg = await run("api");
+      expect(arg.prepareStep({ stepNumber: 0 })).toBeUndefined();
+    });
   });
 
   it("context : ajouté au système", async () => {
@@ -195,6 +328,35 @@ describe("handleCinderRequest, scope full", () => {
     });
   });
 
+  it("edition communautaire : hook neutre, search_help seul, aucune mention de bug", async () => {
+    h.neutralHooks = true;
+    h.orgId = null;
+    await full();
+    const arg = h.streamText.mock.calls[0][0];
+    expect(Object.keys(arg.tools)).toEqual(["search_help"]);
+    expect(arg.system).not.toContain("report_bug");
+    expect(arg.system).not.toContain("remonter a l'equipe");
+    expect(arg.system.toLowerCase()).not.toContain("bug");
+  });
+
+  it("help_assistant_enabled coupé : le chat répond quand même, sans report_bug", async () => {
+    h.helpEnabled = false;
+    const res = await full();
+    expect(res.status).toBe(200);
+    expect(h.streamText).toHaveBeenCalled();
+    const arg = h.streamText.mock.calls[0][0];
+    expect(Object.keys(arg.tools)).not.toContain("report_bug");
+    expect(Object.keys(arg.tools)).toContain("search_help");
+  });
+
+  it("help_assistant_enabled allumé : report_bug rétabli, search_help présent", async () => {
+    h.helpEnabled = true;
+    await full();
+    const arg = h.streamText.mock.calls[0][0];
+    expect(Object.keys(arg.tools)).toContain("report_bug");
+    expect(Object.keys(arg.tools)).toContain("search_help");
+  });
+
   it("aucun contenu dans les logs sur erreur de streamText", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     h.streamText.mockImplementation(() => {
@@ -206,61 +368,30 @@ describe("handleCinderRequest, scope full", () => {
     expect(JSON.stringify(spy.mock.calls)).not.toContain(MSG);
     spy.mockRestore();
   });
-});
-
-describe("handleCinderRequest, scope help-alias", () => {
-  it("n'appelle ni outils sur les bases, ni espaces, ni médias", async () => {
-    await alias();
-    expect(h.createChatTools).not.toHaveBeenCalled();
-    expect(h.getAccessibleSpaceIds).not.toHaveBeenCalled();
-    expect(h.media).not.toHaveBeenCalled();
-    const arg = h.streamText.mock.calls[0][0];
-    expect(Object.keys(arg.tools).sort()).toEqual(["hook_tool", "search_help"]);
-    expect(arg.stopWhen).toEqual({ stepCount: 6 });
-    expect(h.plain).toHaveBeenCalledWith("chat", "org-1");
-  });
-
-  it("ignore le context", async () => {
-    await alias(make({ messages: [{ role: "user", content: MSG }], context: "/bases/x" }));
-    expect(sys()).not.toContain("Page courante");
-  });
-
-  it("assistant coupé : 403 JSON disabled", async () => {
-    h.helpEnabled = false;
-    const res = await alias();
-    expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ disabled: true, error: "Assistant d'aide désactivé" });
-  });
 
   it("débit refusé : 429 texte", async () => {
     h.rateOk = false;
-    const res = await alias();
+    const res = await full();
     expect(res.status).toBe(429);
     expect(await res.text()).toContain("Trop de requêtes");
   });
 
   it("quota refusé : 429 JSON", async () => {
     h.quotaOk = false;
-    const res = await alias();
+    const res = await full();
     expect(res.status).toBe(429);
     expect(await res.json()).toEqual({ error: "Quota atteint" });
   });
 
   it("corps vide : 400 Messages array required", async () => {
-    const res = await alias(make({ messages: [] }));
+    const res = await full(make({ messages: [] }));
     expect(res.status).toBe(400);
     expect(await res.text()).toBe("Messages array required");
   });
 
-  it("assistant non configuré : 503", async () => {
-    h.assistantConfigured = false;
-    const res = await alias();
+  it("fournisseur non configuré : 503", async () => {
+    h.providerConfigured = false;
+    const res = await full();
     expect(res.status).toBe(503);
-  });
-
-  it("journal : jamais help", async () => {
-    await alias();
-    h.streamText.mock.calls[0][0].onFinish({ usage: {} });
-    expect(h.logAIUsage.mock.calls[0][0].usageType).toBe("chat");
   });
 });

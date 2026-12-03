@@ -1,4 +1,4 @@
-import { wrapInLayout } from "./base-layout";
+import { wrapInLayout, escapeHtml, safeUrl } from "./base-layout";
 
 interface InvitationTemplateParams {
   inviterName: string;
@@ -12,13 +12,13 @@ export function invitationEmail(params: InvitationTemplateParams) {
       Invitation à rejoindre un espace
     </h2>
     <p style="margin:0 0 16px;font-size:14px;color:#3f3f46;line-height:1.6;">
-      <strong>${params.inviterName}</strong> vous invite à rejoindre l'espace
-      <strong>${params.spaceName}</strong> sur LorIAx.
+      <strong>${escapeHtml(params.inviterName)}</strong> vous invite à rejoindre l'espace
+      <strong>${escapeHtml(params.spaceName)}</strong> sur LorIAx.
     </p>
     <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 24px;">
       <tr>
         <td style="background-color:#18181b;border-radius:8px;padding:12px 24px;">
-          <a href="${params.acceptUrl}" style="color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;">
+          <a href="${safeUrl(params.acceptUrl)}" style="color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;">
             Accéder à l'espace
           </a>
         </td>

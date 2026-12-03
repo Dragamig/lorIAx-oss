@@ -1,3 +1,5 @@
+import { parseJson } from "@/lib/api/parse-json";
+import { z } from "zod";
 // src/app/api/setup/spaces/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
@@ -6,26 +8,31 @@ import { initRepository } from "@/lib/git/repository";
 import { guardSetupRoute } from "@/lib/setup/guards";
 import { getDefaultOrgId } from "@/lib/org/get-org-id";
 
-interface SpaceInput {
-  name: string;
-  description?: string;
-  classification: "public" | "internal" | "confidential" | "secret";
-  icon?: string;
-}
+const spacesSchema = z
+  .object({
+    spaces: z
+      .array(
+        z
+          .object({
+            name: z.string().max(200),
+            description: z.string().max(2000).optional(),
+            classification: z.enum(["public", "internal", "confidential", "secret"]).optional(),
+            icon: z.string().max(64).nullish(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(200),
+  })
+  .strict();
 
 export async function POST(request: NextRequest) {
   const blocked = await guardSetupRoute(request);
   if (blocked) return blocked;
 
-  const body = await request.json();
-  const { spaces: spaceInputs } = body as { spaces: SpaceInput[] };
-
-  if (!Array.isArray(spaceInputs) || spaceInputs.length === 0) {
-    return NextResponse.json(
-      { error: "Au moins un espace est requis" },
-      { status: 400 }
-    );
-  }
+  const parsed = await parseJson(request, spacesSchema);
+  if (!parsed.ok) return parsed.response;
+  const { spaces: spaceInputs } = parsed.data;
 
   const orgId = await getDefaultOrgId();
   const createdIds: string[] = [];

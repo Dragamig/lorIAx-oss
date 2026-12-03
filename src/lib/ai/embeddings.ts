@@ -8,6 +8,7 @@ import {
   resolveEmbeddingProviderInOrg,
   type ProviderOrgScope,
 } from "@/lib/ai/provider-resolver";
+import { envProviderLocality, isClassificationAllowed, type ProviderLocality } from "@/lib/ai/classification-policy";
 import { buildClassificationFilterSql } from "@/lib/ai/search-filters";
 import { rerankCandidates, fetchLimitForRerank } from "@/lib/ai/rerank";
 import {
@@ -58,12 +59,13 @@ interface EmbeddingConfig {
   baseUrl: string | null;
   model: string;
   providerId: string;
+  locality: ProviderLocality;
 }
 
 /** Construit une config d'embedding depuis l'ENV pour un provider donné. */
 function buildEnvEmbeddingConfig(provider: string, model: string): EmbeddingConfig {
   if (provider === "openai") {
-    return { kind: "openai", apiKey: process.env.OPENAI_API_KEY ?? null, baseUrl: null, model, providerId: "openai" };
+    return { kind: "openai", apiKey: process.env.OPENAI_API_KEY ?? null, baseUrl: null, model, providerId: "openai", locality: "cloud" };
   }
   if (provider === "ollama") {
     return {
@@ -72,10 +74,11 @@ function buildEnvEmbeddingConfig(provider: string, model: string): EmbeddingConf
       baseUrl: process.env.OLLAMA_BASE_URL || "http://localhost:11434",
       model,
       providerId: "ollama",
+      locality: envProviderLocality(),
     };
   }
   if (provider === "mistral") {
-    return { kind: "mistral", apiKey: process.env.MISTRAL_API_KEY ?? null, baseUrl: null, model, providerId: "mistral" };
+    return { kind: "mistral", apiKey: process.env.MISTRAL_API_KEY ?? null, baseUrl: null, model, providerId: "mistral", locality: "cloud" };
   }
   throw new Error(`Embedding provider inconnu : ${provider}`);
 }
@@ -113,6 +116,7 @@ async function resolveEmbeddingConfig(options?: EmbeddingOptions): Promise<Embed
       baseUrl: admin.baseUrl,
       model: admin.model,
       providerId: admin.providerId,
+      locality: admin.locality,
     };
   }
 
@@ -292,6 +296,18 @@ export async function ensureDocumentEmbeddingSchema(): Promise<void> {
   );
 }
 
+/**
+ * Nature (local ou cloud) du fournisseur d'embeddings en vigueur. Fail-closed :
+ * un repli ENV openai ou mistral est cloud, une erreur de résolution aussi.
+ */
+export async function resolveEmbeddingLocality(): Promise<ProviderLocality> {
+  try {
+    return (await resolveEmbeddingConfig()).locality;
+  } catch {
+    return "cloud";
+  }
+}
+
 export async function indexDocument(documentId: string): Promise<void> {
   if (!(await isEmbeddingConfiguredAsync())) {
     return;
@@ -306,6 +322,16 @@ export async function indexDocument(documentId: string): Promise<void> {
     .limit(1);
 
   if (!doc || !doc.contentText) return;
+
+  // V14.2.3 : un document classifié au-delà du plafond du fournisseur
+  // d'embeddings n'est pas envoyé. Les anciens vecteurs (indexés avant un
+  // relèvement de classification) sont purgés.
+  if (!isClassificationAllowed(doc.classification, await resolveEmbeddingLocality())) {
+    await db
+      .delete(documentEmbeddings)
+      .where(eq(documentEmbeddings.documentId, documentId));
+    return;
+  }
 
   // Supprimer les anciens embeddings
   await db
@@ -452,7 +478,7 @@ export async function searchSemantic(
     const fetchLimit = useRerank ? fetchLimitForRerank(limit) : limit;
 
     const results = await db.execute(
-      sql`SELECT de.document_id, de.chunk_text, 1 - (de.embedding <=> ${vectorStr}::vector) AS score
+      sql`SELECT de.document_id, de.chunk_text, d.classification, 1 - (de.embedding <=> ${vectorStr}::vector) AS score
           FROM document_embeddings de
           JOIN documents d ON d.id = de.document_id
           WHERE de.embedding IS NOT NULL
@@ -462,9 +488,10 @@ export async function searchSemantic(
           LIMIT ${fetchLimit}`
     );
 
-    const rows = (results.rows as Array<{ document_id: string; chunk_text: string; score: number }>).map((r) => ({
+    const rows = (results.rows as Array<{ document_id: string; chunk_text: string; classification: string; score: number }>).map((r) => ({
       documentId: r.document_id,
       chunkText: r.chunk_text,
+      classification: r.classification,
       score: Number(r.score),
     }));
 
@@ -472,6 +499,7 @@ export async function searchSemantic(
 
     return rerankCandidates(query, rows, {
       getText: (row) => row.chunkText,
+      getClassification: (row) => row.classification,
       topN: limit,
       surface: "chat",
       userId: options?.viewerId,

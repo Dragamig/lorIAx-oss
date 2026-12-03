@@ -4,6 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { ProposalView } from "@/lib/ai/proposals/view";
 import type { ApplyBody } from "@/lib/ai/proposals/apply";
+import { PROPOSALS_CHANGED_EVENT } from "@/lib/ai/proposals-events";
+
+function notifyProposalsChanged() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(PROPOSALS_CHANGED_EVENT));
+}
 
 export type ProposalState =
   | "loading"
@@ -95,6 +100,7 @@ export function useProposal(proposalId: string): UseProposal {
       toast.error("Impossible d'annuler, réessayez");
     } finally {
       await refresh();
+      notifyProposalsChanged();
       setBusy(null);
     }
   }, [post, refresh]);
@@ -123,6 +129,7 @@ export function useProposal(proposalId: string): UseProposal {
         toast.error("Application impossible, réessayez");
       } finally {
         await refresh();
+        notifyProposalsChanged();
         setBusy(null);
       }
     },
@@ -139,6 +146,7 @@ export function useProposal(proposalId: string): UseProposal {
       toast.error("Impossible d'ignorer, réessayez");
     } finally {
       await refresh();
+      notifyProposalsChanged();
       setBusy(null);
     }
   }, [post, refresh]);
@@ -159,12 +167,14 @@ export function useProposal(proposalId: string): UseProposal {
         toast.success("Proposition recalculée sur la base actuelle");
       } else {
         const err = await readError(res);
+        setMessage(err.error ?? null);
         toast.error(err.error ?? "Recalcul impossible");
       }
     } catch {
       toast.error("Recalcul impossible, réessayez");
     } finally {
       if (!recomputed) await refresh();
+      notifyProposalsChanged();
       setBusy(null);
     }
   }, [post, refresh]);
