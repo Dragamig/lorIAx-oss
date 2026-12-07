@@ -25,10 +25,10 @@ describe("webhook entrant des automatismes dans le proxy", () => {
     expect(res.headers.get("location")).toBeNull();
   });
 
-  it("redirige toujours une route d'API protegee sans session", async () => {
+  it("refuse toujours en 401 une route d'API protegee sans session", async () => {
     const res = await proxy(new NextRequest("http://localhost/api/automations", { method: "POST", headers: { origin: "http://localhost" } }));
-    expect(res.status).toBe(307);
-    expect(res.headers.get("location")).toContain("/login");
+    expect(res.status).toBe(401);
+    expect(res.headers.get("location")).toBeNull();
   });
 });
 

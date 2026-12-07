@@ -28,6 +28,8 @@ interface Begin {
   factorId: string;
   secret: string;
   qrDataUrl: string;
+  emailProofRequired?: boolean;
+  emailProofSent?: boolean;
 }
 
 /**
@@ -40,6 +42,7 @@ export function TotpEnrollment({ email, hasLocalPassword = true, onDone, onCance
   const [password, setPassword] = useState("");
   const [begin, setBegin] = useState<Begin | null>(null);
   const [code, setCode] = useState("");
+  const [emailCode, setEmailCode] = useState("");
   const [codes, setCodes] = useState<string[]>([]);
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -72,6 +75,7 @@ export function TotpEnrollment({ email, hasLocalPassword = true, onDone, onCance
       }
       if (!res.ok) throw new Error("enroll");
       setBegin(data as unknown as Begin);
+      if (data.emailProofRequired && data.emailProofSent === false) toast.error(t("emailCodeNotSent"));
       setPassword("");
       setStep("scan");
     } catch {
@@ -83,10 +87,19 @@ export function TotpEnrollment({ email, hasLocalPassword = true, onDone, onCance
 
   async function verifyCode(value: string) {
     if (!begin || busy || value.length !== 6) return;
+    if (begin.emailProofRequired && emailCode.replace(/\s/g, "").length !== 6) return;
     setBusy(true);
     setError(null);
     try {
-      const { res, data } = await post("/api/auth/mfa/totp/verify", { factorId: begin.factorId, code: value });
+      const { res, data } = await post("/api/auth/mfa/totp/verify", {
+        factorId: begin.factorId,
+        code: value,
+        ...(begin.emailProofRequired ? { emailCode } : {}),
+      });
+      if (res.status === 403 && data.code === "email_proof_required") {
+        setError(t("emailCodeWrong"));
+        return;
+      }
       if (res.status === 400) {
         setError(t("wrongCode"));
         return;
@@ -236,7 +249,25 @@ export function TotpEnrollment({ email, hasLocalPassword = true, onDone, onCance
             <h2 className="text-lg font-bold">{t("verifyTitle")}</h2>
             <HelpTip label={t("verifySubtitle")} />
           </div>
-          <OtpInput value={code} onChange={setCode} onComplete={verifyCode} invalid={!!error} disabled={busy} autoFocus />
+          {begin?.emailProofRequired && (
+            <div className="space-y-2">
+              <div className="flex items-center gap-1">
+                <Label htmlFor="mfa-email-code">{t("emailCodeLabel")}</Label>
+                <HelpTip label={t("emailCodeHelp")} />
+              </div>
+              <Input
+                id="mfa-email-code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                autoFocus
+                value={emailCode}
+                onChange={(e) => setEmailCode(e.target.value.replace(/\D/g, ""))}
+                aria-invalid={!!error || undefined}
+              />
+            </div>
+          )}
+          <OtpInput value={code} onChange={setCode} onComplete={verifyCode} invalid={!!error} disabled={busy} autoFocus={!begin?.emailProofRequired} />
           <div className="flex items-center justify-between">
             <Hint label={t("backToQr")}>
               <Button
@@ -253,11 +284,11 @@ export function TotpEnrollment({ email, hasLocalPassword = true, onDone, onCance
                 {t("back")}
               </Button>
             </Hint>
-            <Hint label={busy ? t("verifyingTip") : t("verifyTip")} disabled={busy || code.length < 6}>
+            <Hint label={busy ? t("verifyingTip") : t("verifyTip")} disabled={busy || code.length < 6 || (!!begin?.emailProofRequired && emailCode.length < 6)}>
               <Button
                 type="button"
                 aria-label={busy ? t("verifyingTip") : t("verifyTip")}
-                disabled={busy || code.length < 6}
+                disabled={busy || code.length < 6 || (!!begin?.emailProofRequired && emailCode.length < 6)}
                 onClick={() => verifyCode(code)}
               >
                 {busy ? (

@@ -29,7 +29,7 @@ function form(withSpace = true): FormData {
   return fd;
 }
 const req = (url: string, fd: FormData) =>
-  new Request(url, { method: "POST", body: fd }) as never;
+  new Request(url, { method: "POST", body: fd, headers: { "content-length": "1000" } }) as never;
 
 beforeEach(() => {
   vi.clearAllMocks();

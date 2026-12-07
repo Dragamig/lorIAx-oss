@@ -1,0 +1,105 @@
+# ============================================================
+# LorIAx : gabarit de proxy TLS (ASVS V12.1.1, V12.2.1)
+# ============================================================
+# Pour une installation sans Traefik (la plateforme de déploiement gère déjà TLS et la
+# redirection). Remplacer loriax.example.org et les chemins de certificats,
+# puis monter ce fichier à la place de docker/nginx/nginx.conf et publier
+# les ports 80 et 443 du conteneur nginx.
+# Vérification : testssl.sh https://loriax.example.org (aucun protocole
+# antérieur à TLS 1.2 ne doit être proposé).
+# ============================================================
+
+events {
+    worker_connections 1024;
+}
+
+http {
+    server_tokens off;
+
+    upstream app {
+        server app:3000;
+    }
+
+    map $http_upgrade $connection_upgrade {
+        default upgrade;
+        ''      close;
+    }
+
+    # Port 80 : redirection permanente vers HTTPS, rien d'autre n'est servi
+    # en clair (hors défi ACME pour le renouvellement des certificats).
+    server {
+        listen 80;
+        listen [::]:80;
+        server_name loriax.example.org;
+
+        location /.well-known/acme-challenge/ {
+            root /var/www/certbot;
+        }
+
+        location / {
+            return 301 https://$host$request_uri;
+        }
+    }
+
+    server {
+        listen 443 ssl;
+        listen [::]:443 ssl;
+        http2 on;
+        server_name loriax.example.org;
+
+        ssl_certificate     /etc/nginx/certs/fullchain.pem;
+        ssl_certificate_key /etc/nginx/certs/privkey.pem;
+
+        # TLS 1.2 minimum, suites AEAD à confidentialité persistante seulement.
+        ssl_protocols TLSv1.2 TLSv1.3;
+        ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+        ssl_prefer_server_ciphers off;
+        ssl_session_timeout 1d;
+        ssl_session_cache shared:LoriaxTLS:10m;
+        ssl_session_tickets off;
+        ssl_stapling on;
+        ssl_stapling_verify on;
+
+        # HSTS également posé par l'application (next.config.ts) : doublé ici
+        # pour couvrir les réponses produites par nginx lui-même.
+        add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+
+        client_max_body_size 100M;
+
+        location / {
+            proxy_pass http://app;
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $connection_upgrade;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto https;
+            proxy_cache_bypass $http_upgrade;
+        }
+
+        location /_next/static {
+            proxy_pass http://app;
+            add_header Cache-Control "public, max-age=31536000, immutable";
+            add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+        }
+    }
+
+    # LiveKit en wss:// (si le module visio est actif) : sous-domaine dédié,
+    # le port 7880 du conteneur livekit n'est alors plus publié.
+    # server {
+    #     listen 443 ssl;
+    #     http2 on;
+    #     server_name livekit.example.org;
+    #     ssl_certificate     /etc/nginx/certs/fullchain.pem;
+    #     ssl_certificate_key /etc/nginx/certs/privkey.pem;
+    #     ssl_protocols TLSv1.2 TLSv1.3;
+    #     location / {
+    #         proxy_pass http://livekit:7880;
+    #         proxy_http_version 1.1;
+    #         proxy_set_header Upgrade $http_upgrade;
+    #         proxy_set_header Connection $connection_upgrade;
+    #         proxy_set_header Host $host;
+    #     }
+    # }
+}

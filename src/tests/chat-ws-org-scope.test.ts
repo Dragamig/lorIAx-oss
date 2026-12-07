@@ -18,7 +18,7 @@ vi.mock("@/lib/db", () => {
     insert: vi.fn(() => self),
     values: vi.fn(() => self),
     returning: vi.fn(() =>
-      Promise.resolve([{ id: "m1", channelId: "c1", content: "salut", createdAt: new Date() }])
+      Promise.resolve([{ id: "m1", channelId: "11111111-1111-4111-8111-111111111111", content: "salut", createdAt: new Date() }])
     ),
   };
   return { db: self };
@@ -26,6 +26,11 @@ vi.mock("@/lib/db", () => {
 
 const verifyWsToken = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/collab/auth-ws", () => ({ verifyWsToken }));
+vi.mock("@/lib/realtime/ws-revalidate", () => ({
+  revalidateIdentity: vi.fn(async () => null),
+  createPassCache: () => async () => null,
+  revalidateIntervalMs: () => 0,
+}));
 vi.mock("@/lib/chat/chat-notifications", () => ({
   notifyChannelMembers: vi.fn(() => Promise.resolve()),
 }));
@@ -86,21 +91,21 @@ describe("ChatServer : cloisonnement par organisation", () => {
     const { ws, emit } = await connect("org-a");
     // La jointure org ne renvoie aucune ligne pour un canal d'une autre org
     state.memberRow = [];
-    await emit({ type: "message", channelId: "c-org-b", content: "salut" });
+    await emit({ type: "message", channelId: "22222222-2222-4222-8222-222222222222", content: "salut" });
     expect(sent(ws).some((m) => m.type === "error" && m.code === 403)).toBe(true);
     expect(sent(ws).some((m) => m.type === "message")).toBe(false);
   });
 
   it("interroge bien chat_channels.organization_id avec l'org du jeton", async () => {
     const { emit } = await connect("org-a");
-    await emit({ type: "message", channelId: "c1", content: "salut" });
+    await emit({ type: "message", channelId: "11111111-1111-4111-8111-111111111111", content: "salut" });
     expect(eq).toHaveBeenCalledWith(chatChannels.organizationId, "org-a");
   });
 
   it("accepte un message sur un canal de la même organisation", async () => {
     const { ws, emit } = await connect("org-a");
     state.memberRow = [{ userId: "u1" }];
-    await emit({ type: "message", channelId: "c1", content: "salut" });
+    await emit({ type: "message", channelId: "11111111-1111-4111-8111-111111111111", content: "salut" });
     expect(sent(ws).some((m) => m.type === "message")).toBe(true);
   });
 });

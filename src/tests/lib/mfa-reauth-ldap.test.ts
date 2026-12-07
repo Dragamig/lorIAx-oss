@@ -15,7 +15,6 @@ vi.mock("@/lib/db", () => {
   };
   return { db: self };
 });
-vi.mock("bcryptjs", () => ({ default: { compare: vi.fn(async () => true) } }));
 vi.mock("@/lib/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));

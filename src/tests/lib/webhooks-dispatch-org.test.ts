@@ -24,6 +24,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/webhooks/recipient-access", () => ({ webhookOwnerMayReceive: vi.fn(async () => true) }));
 
 const h = vi.hoisted(() => ({
   fetch: vi.fn(),

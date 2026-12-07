@@ -36,6 +36,8 @@ const KNOWN_WRITERS: Record<string, string> = {
     "intégrations externes (Airtable/Notion) : NE gère PAS le jumelage, une colonne relation jumelée mappée n'est pas synchronisée ; pose le contexte source sync",
   "app/api/databases/route.ts": "création d'une base : lignes initiales sans relation",
   "app/api/databases/[databaseId]/columns/route.ts": "purge de la clé d'une colonne supprimée",
+  "app/api/v1/databases/[id]/columns/[columnId]/route.ts":
+    "renommage d'option de colonne select : réécrit la valeur de la cellule (colonne select, jamais relation), historique ignoré par SKIP_ROW_HISTORY",
   "app/api/databases/[databaseId]/duplicate/route.ts":
     "copie de base : insère les lignes du clone ; les relations copiées ne sont pas jumelées (inverseColumnId retiré), les lignes d'origine ne sont pas modifiées",
   "app/api/public/views/[token]/submit/route.ts": "formulaire public, colonnes relation exclues",
@@ -96,6 +98,7 @@ describe("contexte d'historique", () => {
     "app/api/databases/route.ts": SKIP,
     "app/api/databases/[databaseId]/duplicate/route.ts": SKIP,
     "app/api/databases/[databaseId]/columns/route.ts": SKIP,
+    "app/api/v1/databases/[id]/columns/[columnId]/route.ts": SKIP,
     "lib/databases/relation-columns.ts": SKIP,
     "lib/setup/purge.ts": SKIP,
   };

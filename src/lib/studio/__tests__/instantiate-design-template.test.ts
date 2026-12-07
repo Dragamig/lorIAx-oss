@@ -61,6 +61,8 @@ function makeRow(overrides: Record<string, unknown> = {}) {
       { key: "subtitle", label: "Sous-titre", layerId: "layer-sub" },
     ],
     isGlobal: false,
+    isSystem: false,
+    organizationId: "org-a",
     spaceId: "space-a",
     ...overrides,
   };
@@ -79,7 +81,7 @@ describe("instantiateDesignTemplate", () => {
     const { name, design } = await instantiateDesignTemplate(
       "tpl-1",
       { title: "Soldes d'été" },
-      { spaceId: "space-a" }
+      { spaceId: "space-a", orgId: "org-a" }
     );
     expect(name).toBe("Affiche promo");
     const objects = (design.pages[0].json as { objects: { layerId?: string; text?: string }[] }).objects;
@@ -92,7 +94,7 @@ describe("instantiateDesignTemplate", () => {
     const { design } = await instantiateDesignTemplate(
       "tpl-1",
       { subtitle: "-50% ce week-end" },
-      { spaceId: "space-a" }
+      { spaceId: "space-a", orgId: "org-a" }
     );
     const objects = (design.pages[0].json as { objects: { type?: string; objects?: { layerId?: string; text?: string }[] }[] }).objects;
     const group = objects.find((o) => o.type === "group");
@@ -103,7 +105,7 @@ describe("instantiateDesignTemplate", () => {
   it("cloisonnement : un template non-global d'un autre espace est introuvable", async () => {
     resolveWith(makeRow({ isGlobal: false, spaceId: "space-a" }));
     await expect(
-      instantiateDesignTemplate("tpl-1", { title: "X" }, { spaceId: "space-b" })
+      instantiateDesignTemplate("tpl-1", { title: "X" }, { spaceId: "space-b", orgId: "org-a" })
     ).rejects.toBeInstanceOf(DesignTemplateNotFoundError);
   });
 
@@ -112,7 +114,7 @@ describe("instantiateDesignTemplate", () => {
     // (undefined ≠ spaceId), même si son UUID est connu.
     resolveWith(makeRow({ isGlobal: false, spaceId: "space-a" }));
     await expect(
-      instantiateDesignTemplate("tpl-1", { title: "X" })
+      instantiateDesignTemplate("tpl-1", { title: "X" }, { orgId: "org-a" })
     ).rejects.toBeInstanceOf(DesignTemplateNotFoundError);
   });
 
@@ -121,7 +123,7 @@ describe("instantiateDesignTemplate", () => {
     const { design } = await instantiateDesignTemplate(
       "tpl-1",
       { title: "Depuis ailleurs" },
-      { spaceId: "space-z" }
+      { spaceId: "space-z", orgId: "org-a" }
     );
     const objects = (design.pages[0].json as { objects: { layerId?: string; text?: string }[] }).objects;
     expect(objects.find((o) => o.layerId === "layer-title")?.text).toBe("Depuis ailleurs");
@@ -129,7 +131,7 @@ describe("instantiateDesignTemplate", () => {
 
   it("laisse le texte par défaut quand aucune valeur n'est fournie pour la clé", async () => {
     resolveWith(makeRow());
-    const { design } = await instantiateDesignTemplate("tpl-1", {}, { spaceId: "space-a" });
+    const { design } = await instantiateDesignTemplate("tpl-1", {}, { spaceId: "space-a", orgId: "org-a" });
     const objects = (design.pages[0].json as { objects: { layerId?: string; text?: string }[] }).objects;
     expect(objects.find((o) => o.layerId === "layer-title")?.text).toBe("Titre par défaut");
   });
@@ -137,14 +139,14 @@ describe("instantiateDesignTemplate", () => {
   it("lève DesignTemplateNotFoundError quand le template n'existe pas", async () => {
     resolveWith(null);
     await expect(
-      instantiateDesignTemplate("absent", { title: "X" })
+      instantiateDesignTemplate("absent", { title: "X" }, { orgId: "org-a" })
     ).rejects.toBeInstanceOf(DesignTemplateNotFoundError);
   });
 
   it("ne mute pas l'objet content source (immutabilité)", async () => {
     const row = makeRow();
     resolveWith(row);
-    await instantiateDesignTemplate("tpl-1", { title: "Muté ?" }, { spaceId: "space-a" });
+    await instantiateDesignTemplate("tpl-1", { title: "Muté ?" }, { spaceId: "space-a", orgId: "org-a" });
     const sourceObjects = (
       row.content.pages[0].json as { objects: { layerId?: string; text?: string }[] }
     ).objects;
@@ -165,8 +167,39 @@ describe("instantiateDesignTemplate", () => {
     const { design } = await instantiateDesignTemplate(
       "tpl-1",
       { title: "OK" },
-      { spaceId: "space-a" }
+      { spaceId: "space-a", orgId: "org-a" }
     );
     expect(design.pages[1].json).toBeNull();
+  });
+
+  it("cloisonnement d'organisation : un modèle global d'une autre organisation est introuvable", async () => {
+    resolveWith(makeRow({ isGlobal: true, spaceId: null, organizationId: "org-b" }));
+    await expect(
+      instantiateDesignTemplate("tpl-1", { title: "X" }, { spaceId: "space-z", orgId: "org-a" })
+    ).rejects.toBeInstanceOf(DesignTemplateNotFoundError);
+  });
+
+  it("cloisonnement d'organisation : un modèle d'espace d'une autre organisation est introuvable", async () => {
+    resolveWith(makeRow({ organizationId: "org-b" }));
+    await expect(
+      instantiateDesignTemplate("tpl-1", { title: "X" }, { spaceId: "space-a", orgId: "org-a" })
+    ).rejects.toBeInstanceOf(DesignTemplateNotFoundError);
+  });
+
+  it("fail-closed : modèle non rattaché ou organisation non résolue", async () => {
+    resolveWith(makeRow({ isGlobal: true, spaceId: null, organizationId: null }));
+    await expect(
+      instantiateDesignTemplate("tpl-1", { title: "X" }, { orgId: "org-a" })
+    ).rejects.toBeInstanceOf(DesignTemplateNotFoundError);
+    resolveWith(makeRow({ isGlobal: true, spaceId: null }));
+    await expect(
+      instantiateDesignTemplate("tpl-1", { title: "X" }, { orgId: null })
+    ).rejects.toBeInstanceOf(DesignTemplateNotFoundError);
+  });
+
+  it("un modèle système est instanciable depuis toute organisation", async () => {
+    resolveWith(makeRow({ isSystem: true, isGlobal: false, spaceId: null, organizationId: null }));
+    const { name } = await instantiateDesignTemplate("tpl-1", { title: "X" }, { orgId: "org-z" });
+    expect(name).toBe("Affiche promo");
   });
 });

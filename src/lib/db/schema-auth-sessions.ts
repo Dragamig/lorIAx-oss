@@ -19,6 +19,8 @@ export const authSessions = pgTable(
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     userAgent: varchar("user_agent", { length: 120 }),
+  /** Adresse tronquée (IPv4 /24, IPv6 /48) : repère d'appareil, jamais l'adresse complète. */
+  ipHint: varchar("ip_hint", { length: 64 }),
   },
   (t) => [index("idx_auth_sessions_user").on(t.userId)],
 );

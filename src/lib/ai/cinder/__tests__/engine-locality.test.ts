@@ -124,4 +124,14 @@ describe("B1 : plafond de classification sur le modèle réellement appelé", ()
     await handleCinderRequest(make());
     expect(h.buildDoc.mock.calls[0][0].locality).toBe("local");
   });
+  it("R6 : les outils sur les bases reçoivent la nature du fournisseur de chat_database_actions", async () => {
+    h.orgId = "org-1";
+    h.plain.mockReset().mockResolvedValue({ languageModel: {}, providerId: "l", model: "m", locality: "local" });
+    h.withFallback
+      .mockReset()
+      .mockResolvedValue({ languageModel: {}, providerId: "c", model: "m", usageType: "chat_database_actions", locality: "cloud" });
+    await handleCinderRequest(make());
+    expect(h.createChatTools).toHaveBeenCalledTimes(1);
+    expect(h.createChatTools.mock.calls[0][0].locality).toBe("cloud");
+  });
 });

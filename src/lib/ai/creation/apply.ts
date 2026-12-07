@@ -123,7 +123,7 @@ function mergeOverrides(kind: AiCreationKind, payload: Record<string, unknown>, 
 function documentMarkdown(p: { outline: { heading: string; level: number; summary?: string }[]; bodyMarkdown?: string }) {
   if (p.bodyMarkdown) return p.bodyMarkdown;
   return p.outline
-    .map((i) => `${"#".repeat(Math.min(6, Math.max(1, Math.trunc(Number(i.level)) || 1)))} ${i.heading}\n${i.summary ? `\n${i.summary}\n` : ""}`)
+    .map((i) => `${"#".repeat(i.level)} ${i.heading}\n${i.summary ? `\n${i.summary}\n` : ""}`)
     .join("\n");
 }
 

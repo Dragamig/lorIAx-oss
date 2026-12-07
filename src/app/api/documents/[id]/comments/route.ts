@@ -190,6 +190,11 @@ export async function PATCH(
     .limit(1);
   if (!commentDoc) return NextResponse.json({ error: "Document non trouvé" }, { status: 404 });
 
+  // Lecture du document exigée dans tous les cas (cloisonnement org +
+  // classification), y compris pour l'auteur du commentaire.
+  const canView = await checkDocumentViewAccess(user, commentDoc.spaceId, existing.documentId);
+  if (!canView) return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
+
   const canEdit = await checkDocumentEditAccess(user, commentDoc.spaceId, existing.documentId);
   if (!canEdit) return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
 

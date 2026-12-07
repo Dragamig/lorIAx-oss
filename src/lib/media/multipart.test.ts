@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { Readable } from "stream";
 
 const MB = 1024 * 1024;
@@ -25,7 +25,9 @@ const h = vi.hoisted(() => ({
     getObjectRange: vi.fn(),
     getFileStream: vi.fn(),
     deleteFile: vi.fn(),
+    getFileBuffer: vi.fn(),
   },
+  scan: vi.fn(),
   emit: vi.fn(),
   enqueue: vi.fn(),
   log: vi.fn(),
@@ -108,6 +110,10 @@ vi.mock("./tags", async () => {
 vi.mock("@/lib/logger", () => ({ default: { warn: h.log, error: h.log } }));
 vi.mock("@/lib/activity", () => ({ logActivity: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("@/lib/storage/s3", () => h.s3);
+vi.mock("@/lib/security/clamav", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/security/clamav")>("@/lib/security/clamav")),
+  scanUpload: h.scan,
+}));
 vi.mock("file-type", () => ({ fileTypeFromBuffer: () => Promise.resolve(h.detected) }));
 vi.mock("./events", () => ({ emitMediaUploaded: h.emit }));
 vi.mock("./ai/enqueue", () => ({ enqueueMediaIndex: (...a: unknown[]) => h.enqueue(...a) }));
@@ -206,6 +212,7 @@ beforeEach(() => {
   h.s3.getObjectRange.mockResolvedValue(Buffer.alloc(16));
   h.s3.getFileStream.mockImplementation(async () => Readable.from([Buffer.from("abc"), Buffer.from("def")]));
   h.s3.deleteFile.mockResolvedValue(undefined);
+  h.scan.mockReset().mockResolvedValue({ ok: true });
   h.emit.mockReset().mockResolvedValue(undefined);
   h.enqueue.mockReset().mockResolvedValue(undefined);
 });
@@ -394,6 +401,37 @@ describe("getUploadState selon le statut", () => {
     h.uploads[0].status = "aborted";
     expect(await getUploadState(user, "o1", o.uploadId)).toBeNull();
     expect(await getUploadState(other, "o1", o.uploadId)).toBeNull();
+  });
+});
+
+describe("completeMultipart, antivirus (relecture thème 1, constat A2)", () => {
+  afterEach(() => {
+    delete process.env.CLAMD_HOST;
+    delete process.env.CLAMD_MAX_BYTES;
+  });
+
+  it("clamd actif, objet au-delà de CLAMD_MAX_BYTES : refus 413 explicite, objet supprimé, aucun média", async () => {
+    process.env.CLAMD_HOST = "clamav";
+    h.limit = 300 * MB;
+    const o = await open();
+    const r = await completeMultipart(user, "o1", o.uploadId, allParts);
+    expect(r).toMatchObject({ ok: false, status: 413 });
+    expect(h.s3.deleteFile).toHaveBeenCalled();
+    expect(h.medias).toHaveLength(0);
+    expect(h.scan).not.toHaveBeenCalled();
+  });
+
+  it("clamd actif, objet analysable : verdict infecté refuse et supprime l'objet", async () => {
+    process.env.CLAMD_HOST = "clamav";
+    process.env.CLAMD_MAX_BYTES = String(1024 * MB);
+    h.s3.getFileBuffer.mockResolvedValue(Buffer.from("x"));
+    h.scan.mockResolvedValue({ ok: false, status: 422, error: "Fichier refusé : contenu malveillant détecté" });
+    h.limit = 300 * MB;
+    const o = await open();
+    const r = await completeMultipart(user, "o1", o.uploadId, allParts);
+    expect(r).toMatchObject({ ok: false, status: 422 });
+    expect(h.s3.deleteFile).toHaveBeenCalled();
+    expect(h.medias).toHaveLength(0);
   });
 });
 

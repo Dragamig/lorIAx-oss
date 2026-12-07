@@ -52,6 +52,7 @@ vi.mock("@/lib/db", () => {
       return chain;
     }),
   };
+  self.transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(self));
   return { db: self };
 });
 

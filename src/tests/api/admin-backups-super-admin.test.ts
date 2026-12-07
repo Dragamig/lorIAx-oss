@@ -466,6 +466,23 @@ describe("Sauvegardes : témoins, l'administration d'instance va au bout sur le 
     expect(String(contenu)).toContain(";221; 1259 16400 TABLE public attachments loriax");
   });
 
+  it("refuse une seconde restauration concurrente (409) sans lancer pg_restore", async () => {
+    armerRestauration();
+    const { getRestoreLimiter } = await import("@/lib/concurrency/task-limiter");
+    const release = getRestoreLimiter().tryAcquire();
+    expect(release).not.toBeNull();
+    try {
+      const res = await restorePost(requeteRestauration());
+      expect(res.status).toBe(409);
+      expect(h.spawn).not.toHaveBeenCalled();
+    } finally {
+      release!();
+    }
+    armerRestauration();
+    const res = await restorePost(requeteRestauration());
+    expect(res.status).toBe(200);
+  });
+
   it("répond 500 sans restaurer quand pg_restore -l échoue", async () => {
     armerRestauration();
     armerSpawn(1);

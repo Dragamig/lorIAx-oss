@@ -44,7 +44,10 @@ vi.mock("@/lib/org/scoped-space", () => ({
 vi.mock("@/lib/auth/check-access", () => ({
   getSpacePermission: h.getSpacePermission,
 }));
-vi.mock("@/lib/db/schema", () => ({ activityLog: {}, users: {} }));
+vi.mock("@/lib/auth/document-visibility", () => ({
+  filterViewableDocuments: async (_u: unknown, rows: unknown[]) => rows,
+}));
+vi.mock("@/lib/db/schema", () => ({ activityLog: {}, users: {}, documents: {} }));
 vi.mock("@/lib/db", () => ({
   db: {
     select: vi.fn(() => {
@@ -70,6 +73,10 @@ beforeEach(() => {
       action: "document.update",
       entityType: "document",
       entityId: "doc-1",
+      docId: "doc-1",
+      docSpaceId: "space-1",
+      docClassification: "internal",
+      docCreatedBy: "autre",
       metadata: { spaceId: "space-1", title: "Plan social confidentiel" },
       createdAt: new Date().toISOString(),
       userId: "user-b",

@@ -7,6 +7,8 @@ import { eq } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { hasGlobalRole } from "@/lib/auth/rbac";
 import { encrypt } from "@/lib/crypto";
+import { secretContext } from "@/lib/crypto-format";
+import { randomUUID } from "crypto";
 import { getRequestOrgId } from "@/lib/org/get-request-org";
 
 export async function GET() {
@@ -67,6 +69,7 @@ export async function POST(req: NextRequest) {
   if (!name || !displayName || !providerType)
     return NextResponse.json({ error: "name, displayName et providerType requis" }, { status: 400 });
 
+  const newProviderId = randomUUID();
   const [row] = await db
     .insert(imageProviders)
     .values({
@@ -74,7 +77,8 @@ export async function POST(req: NextRequest) {
       displayName,
       providerType,
       baseUrl: baseUrl || null,
-      apiKeyEnc: apiKey ? encrypt(apiKey) : null,
+      id: newProviderId,
+      apiKeyEnc: apiKey ? encrypt(apiKey, secretContext("image_providers", "api_key_enc", newProviderId)) : null,
       isEnabled: false,
       organizationId: orgId,
     })

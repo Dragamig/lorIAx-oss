@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { getDdlDb } from "@/lib/db/ddl";
 import { documents } from "@/lib/db/schema";
 import { getSetting, setSetting } from "@/lib/settings/system-settings";
 import {
@@ -109,11 +110,12 @@ async function rebuildEmbeddingColumn(
   indexName: string,
   dimension: number
 ): Promise<void> {
-  await db.execute(sql`CREATE EXTENSION IF NOT EXISTS vector;`);
-  await db.execute(sql.raw(`DROP INDEX IF EXISTS ${indexName};`));
-  await db.execute(sql.raw(`ALTER TABLE ${table} DROP COLUMN IF EXISTS embedding;`));
-  await db.execute(sql.raw(`ALTER TABLE ${table} ADD COLUMN embedding vector(${dimension});`));
-  await db.execute(
+  const ddl = getDdlDb();
+  await ddl.execute(sql`CREATE EXTENSION IF NOT EXISTS vector;`);
+  await ddl.execute(sql.raw(`DROP INDEX IF EXISTS ${indexName};`));
+  await ddl.execute(sql.raw(`ALTER TABLE ${table} DROP COLUMN IF EXISTS embedding;`));
+  await ddl.execute(sql.raw(`ALTER TABLE ${table} ADD COLUMN embedding vector(${dimension});`));
+  await ddl.execute(
     sql.raw(
       `CREATE INDEX IF NOT EXISTS ${indexName} ON ${table} USING hnsw (embedding vector_cosine_ops);`
     )

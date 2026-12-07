@@ -6,6 +6,7 @@ import { media, mediaMultipartUploads, mediaTagLinks, type MediaMultipartUpload 
 import logger from "@/lib/logger";
 import { logActivity } from "@/lib/activity";
 import * as s3 from "@/lib/storage/s3";
+import { clamdEnabled, clamdMaxBytes, scanUpload, TOO_LARGE_FOR_SCAN_MESSAGE } from "@/lib/security/clamav";
 import type { SessionUser } from "@/types";
 import { assertIngestTarget, type IngestResult } from "./ingest";
 import { checkUploadQuota } from "./quota";
@@ -417,6 +418,25 @@ export async function completeMultipart(
     if (!detected || !(detected.mime.startsWith("video/") || detected.mime.startsWith("audio/"))) {
       await discardCompletedObject(row);
       return { ok: false, status: 415, error: "Le contenu du fichier n'est pas un média reconnu" };
+    }
+
+    // Antivirus optionnel (V5.4.3) : l'objet est déjà dans le stockage, il est
+    // analysé ici. Au-delà du plafond de clamd : refus explicite (fail-closed).
+    if (clamdEnabled()) {
+      if (row.sizeBytes > clamdMaxBytes()) {
+        await discardCompletedObject(row);
+        return { ok: false, status: 413, error: TOO_LARGE_FOR_SCAN_MESSAGE };
+      }
+      const bytes = await s3.getFileBuffer(row.storageKey);
+      if (!bytes) {
+        await discardCompletedObject(row);
+        return { ok: false, status: 503, error: "Analyse antivirus indisponible, fichier refusé" };
+      }
+      const scan = await scanUpload(bytes, { userId: user.id, fileName: row.filename, source: "multipart-complete" });
+      if (!scan.ok) {
+        await discardCompletedObject(row);
+        return { ok: false, status: scan.status, error: scan.error };
+      }
     }
 
     const checksum = await sha256OfObject(row.storageKey);

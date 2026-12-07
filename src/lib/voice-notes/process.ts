@@ -4,6 +4,7 @@ import {
   type ProviderOrgScope,
 } from "@/lib/ai/provider-resolver";
 import { orgIdForVoiceNote } from "@/lib/ai/org-scope";
+import { isVoiceNoteAllowedForLocality } from "@/lib/ai/classification-sources";
 import { logAIUsage } from "@/lib/ai/usage-logger";
 import { resolvePrompt, interpolatePrompt } from "@/lib/ai/prompt-resolver";
 import { getBuiltinPromptsByUsageType } from "@/lib/ai/builtin-prompts";
@@ -125,6 +126,12 @@ export function emptyOutputCode(input: {
  * lui, l'usage n'est rattaché à personne (défaut du résumé de réunion actuel).
  */
 export async function runVoiceNoteProcess(input: {
+  /**
+   * Note traitée : sa classification (document puis espace) est confrontée au
+   * plafond du fournisseur résolu (V14.2.3, R6). La transcription Whisper,
+   * interne, n'est pas concernée ; seul l'envoi du transcript au modèle l'est.
+   */
+  noteId: string;
   kind: VoiceNoteProcessKind;
   transcript: string;
   userId: string;
@@ -136,11 +143,19 @@ export async function runVoiceNoteProcess(input: {
    */
   organizationId: ProviderOrgScope;
 }): Promise<string> {
-  const { kind, transcript, userId, organizationId } = input;
+  const { noteId, kind, transcript, userId, organizationId } = input;
   const usageType = PROCESS_USAGE_TYPE[kind];
 
-  const { languageModel, providerId, model } =
+  const { languageModel, providerId, model, locality } =
     await getLanguageModelForUsageInOrg(usageType, organizationId);
+
+  if (!(await isVoiceNoteAllowedForLocality(noteId, locality))) {
+    log.warn({ noteId, kind, locality }, "Traitement de note vocale refusé : classification au-dessus du plafond du fournisseur");
+    throw new VoiceNoteProcessError(
+      VOICE_NOTE_ERROR_CODES.aiClassificationRefused,
+      "Note classifiée au-dessus du niveau accepté par le fournisseur IA"
+    );
+  }
   const resolved = await resolvePrompt(usageType);
   const prompt = buildVoiceNotePrompt(kind, transcript, resolved);
 
@@ -243,7 +258,7 @@ export async function runVoiceNoteProcessJob(input: {
 
   let output: string;
   try {
-    output = await runVoiceNoteProcess({ kind, transcript, userId, organizationId });
+    output = await runVoiceNoteProcess({ noteId, kind, transcript, userId, organizationId });
   } catch (err) {
     // Le code porté par l'échec survit jusqu'au bloc : une sortie vide n'a pas
     // le même remède qu'une panne du service, et le message doit le dire.

@@ -110,6 +110,17 @@ const nextConfig: NextConfig = {
           // CSP dynamique avec nonce gérée par le middleware (src/middleware.ts)
         ],
       },
+      // CSP de repli stricte pour les ressources statiques servies hors proxy
+      // (le matcher les exclut). Pas de sw.js : la CSP d'un service worker
+      // s'appliquerait à ses propres requêtes.
+      {
+        source: "/_next/static/:path*",
+        headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; frame-ancestors 'none'" }],
+      },
+      {
+        source: "/messages/:path*",
+        headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; frame-ancestors 'none'" }],
+      },
       // X-Frame-Options : DENY partout, SAMEORIGIN pour la lecture d'un média (aperçu PDF).
       ...frameHeaderRules(),
       {

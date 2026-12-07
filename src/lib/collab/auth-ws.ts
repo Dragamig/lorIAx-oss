@@ -5,6 +5,8 @@ import { eq, and, or } from "drizzle-orm";
 import { canViewByClassification } from "@/lib/auth/rbac";
 import type { ClassificationLevel } from "@/lib/auth/classification";
 import logger from "@/lib/logger";
+import { isAuthSessionActive } from "@/lib/auth/session-store";
+import { checkAccountUsable } from "@/lib/auth/account-state";
 
 interface WsUser {
   id: string;
@@ -12,6 +14,8 @@ interface WsUser {
   name: string;
   globalRole: string;
   avatarUrl: string | null;
+  /** Session `auth_sessions` du jeton : sert à réévaluer et à expulser la connexion (R17, R18). */
+  sid: string;
   /**
    * Organisation portée par le jeton, résolue côté serveur au moment de la
    * signature (là où l'en-tête `x-org-slug` existe encore). Jamais déclarée
@@ -38,6 +42,19 @@ export async function verifyWsToken(token: string): Promise<WsUser | null> {
     const userId = payload.id as string | undefined;
     if (!userId) return null;
 
+    // R17 : le jeton est lié à la session d'authentification. Sans `sid`, la
+    // connexion ne peut être ni réévaluée ni expulsée : refus (fail-closed).
+    const sid = typeof payload.sid === "string" ? payload.sid : null;
+    if (!sid) {
+      logger.warn({ userId }, "WebSocket token without sid refused");
+      return null;
+    }
+    // `background` : la lecture ne compte pas comme activité de l'utilisateur.
+    if (!(await isAuthSessionActive(sid, true, true))) {
+      logger.warn({ userId }, "WebSocket token bound to a revoked or expired session");
+      return null;
+    }
+
     const [user] = await db
       .select({
         id: users.id,
@@ -46,12 +63,22 @@ export async function verifyWsToken(token: string): Promise<WsUser | null> {
         globalRole: users.globalRole,
         avatarUrl: users.avatarUrl,
         tokenInvalidatedAt: users.tokenInvalidatedAt,
+        emailVerifiedAt: users.emailVerifiedAt,
+        mustResetPassword: users.mustResetPassword,
+        suspendedAt: users.suspendedAt,
       })
       .from(users)
       .where(eq(users.id, userId))
       .limit(1);
 
     if (!user) return null;
+
+    // État du compte (V6.3.4) : suspendu, non vérifié ou changement de mot de passe forcé.
+    const unusable = checkAccountUsable(user, { via: "ws_token" });
+    if (unusable) {
+      logger.warn({ userId, reason: unusable }, "WebSocket token refused: account unusable");
+      return null;
+    }
 
     // Vérifier si le token a été émis avant une invalidation (changement mdp/rôle)
     if (user.tokenInvalidatedAt && payload.iat) {
@@ -70,6 +97,7 @@ export async function verifyWsToken(token: string): Promise<WsUser | null> {
       name: user.name,
       globalRole: user.globalRole,
       avatarUrl: user.avatarUrl,
+      sid,
       orgId,
     };
   } catch (err) {
@@ -277,4 +305,23 @@ export async function checkCollabDocumentEditAccess(
 
   // "admin" and "editor" can edit, "viewer" cannot
   return perm.level === "admin" || perm.level === "editor";
+}
+
+/**
+ * Réévaluation du droit de lecture d'une connexion déjà ouverte (item 46) :
+ * relit `globalRole` en base (il a pu changer depuis l'émission du jeton) puis
+ * applique le contrôle d'ouverture, cloisonnement d'organisation compris.
+ */
+export async function checkCollabDocumentViewAccess(
+  userId: string,
+  documentId: string,
+  orgId: string | null
+): Promise<boolean> {
+  const [user] = await db
+    .select({ globalRole: users.globalRole })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!user) return false;
+  return checkDocumentAccess(userId, documentId, user.globalRole, orgId);
 }

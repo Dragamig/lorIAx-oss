@@ -6,6 +6,7 @@ import { checkRateLimitAsync, RATE_LIMITS } from "@/lib/rate-limit";
 import { saveRetouch } from "@/lib/media/retouch";
 import { toMediaDto, UUID_RE } from "@/lib/media/versions-http";
 import { MAX_UPLOAD_BYTES } from "@/lib/media/upload-limits";
+import { rejectOversizedBody } from "@/lib/http/body-limit";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -40,10 +41,8 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     return NextResponse.json({ error: "Trop de requêtes" }, { status: 429, headers: { "Retry-After": String(retry) } });
   }
 
-  const declared = Number(request.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > MAX_UPLOAD_BYTES + 1024 * 1024) {
-    return NextResponse.json({ error: "Fichier trop volumineux" }, { status: 413 });
-  }
+  const oversized = rejectOversizedBody(request, MAX_UPLOAD_BYTES);
+  if (oversized) return oversized;
 
   let form: FormData;
   try {

@@ -4,6 +4,7 @@ import { imageProviders } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { requireOrgScoped, OrgScopeError } from "@/lib/auth/require-org-scoped";
 import { decrypt } from "@/lib/crypto";
+import { secretContext } from "@/lib/crypto-format";
 import { fetchAllowlistedHost } from "@/lib/security/outbound-fetch";
 
 /**
@@ -36,11 +37,11 @@ export async function GET(req: NextRequest) {
 
   try {
     const [row] = await db
-      .select({ apiKeyEnc: imageProviders.apiKeyEnc })
+      .select({ id: imageProviders.id, apiKeyEnc: imageProviders.apiKeyEnc })
       .from(imageProviders)
       .where(and(eq(imageProviders.organizationId, orgId), eq(imageProviders.name, "unsplash")))
       .limit(1);
-    const key = row?.apiKeyEnc ? decrypt(row.apiKeyEnc) : (process.env.UNSPLASH_ACCESS_KEY ?? "");
+    const key = row?.apiKeyEnc ? decrypt(row.apiKeyEnc, secretContext("image_providers", "api_key_enc", row.id)) : (process.env.UNSPLASH_ACCESS_KEY ?? "");
     if (key) {
       // La clé ne part que si l'hôte est bien celui d'Unsplash : le contrôle
       // est fait par `fetchAllowlistedHost` avant que la requête ne soit émise.

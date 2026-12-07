@@ -29,6 +29,7 @@ const h = vi.hoisted(() => ({
   getSpacePermission: vi.fn(),
   checkSpaceWriteAccess: vi.fn(),
   checkDocumentEditAccess: vi.fn(),
+  checkDocumentViewAccess: vi.fn(),
   createDocument: vi.fn(),
 }));
 
@@ -55,6 +56,7 @@ vi.mock("@/lib/auth/check-access", async (importOriginal) => ({
   getSpacePermission: h.getSpacePermission,
   checkSpaceWriteAccess: h.checkSpaceWriteAccess,
   checkDocumentEditAccess: h.checkDocumentEditAccess,
+  checkDocumentViewAccess: h.checkDocumentViewAccess,
 }));
 
 // Idem : `SpaceNotFoundError` reste la classe d'origine, dont la route se sert
@@ -95,6 +97,8 @@ function selectChain(rows: unknown[]) {
 }
 
 beforeEach(() => {
+  // Le secret de webhook est chiffré au repos (lib/crypto) : la clé est requise.
+  process.env.ENCRYPTION_KEY = Buffer.alloc(32, 9).toString("base64");
   vi.clearAllMocks();
   // `clearAllMocks` efface les appels, pas les implémentations ni les files
   // `mockReturnValueOnce`. Sans ces remises à zéro ciblées, une file de
@@ -224,6 +228,23 @@ describe("POST /api/v1/documents — droit d'écriture sur l'espace", () => {
     expect(h.createDocument).not.toHaveBeenCalled();
   });
 
+  it("répond 404 et ne crée rien quand le dossier parent est du même espace mais illisible", async () => {
+    h.select
+      .mockReturnValueOnce(selectChain([{ id: SPACE }])) // espace de l'org
+      .mockReturnValueOnce(selectChain([{ id: PARENT, spaceId: SPACE, isFolder: true }]));
+    h.checkSpaceWriteAccess.mockResolvedValue(true);
+    h.checkDocumentViewAccess.mockResolvedValue(false);
+
+    const { POST } = await import("@/app/api/v1/documents/route");
+    const res = await POST(
+      req({ spaceId: SPACE, title: "Greffe", parentId: PARENT })
+    );
+
+    expect(res.status).toBe(404);
+    expect(h.checkDocumentViewAccess).toHaveBeenCalledWith(AUTH.user, SPACE, PARENT);
+    expect(h.createDocument).not.toHaveBeenCalled();
+  });
+
   it("répond 201 et crée le document pour un éditeur de l'espace", async () => {
     h.select
       .mockReturnValueOnce(selectChain([{ id: SPACE }]))
@@ -296,8 +317,9 @@ describe("POST /api/v1/webhooks — droit de lecture sur l'espace abonné", () =
     expect(h.insertValues).toHaveBeenCalledTimes(1);
   });
 
-  it("répond 201 sans contrôle d'espace pour un webhook global à l'organisation", async () => {
+  it("répond 201 sans contrôle d'espace pour un webhook global créé par un administrateur", async () => {
     h.select.mockReturnValue(selectChain([]));
+    h.authenticateApiRequest.mockResolvedValue({ user: { ...AUTH.user, globalRole: "admin" } });
 
     const { POST } = await import("@/app/api/v1/webhooks/route");
     const res = await POST(

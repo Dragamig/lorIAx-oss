@@ -11,12 +11,14 @@ import {
 } from "@/lib/db/schema";
 import { eq, isNull, and, asc, desc, inArray } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
-import { writeDocument } from "@/lib/storage/filesystem";
+import { writeDocument, deleteDocument } from "@/lib/storage/filesystem";
+import { insertWithUniquePath } from "@/lib/documents/unique-path";
 import { commitFile } from "@/lib/git/repository";
 import logger from "@/lib/logger";
 import slugify from "slugify";
 import { logActivity } from "@/lib/activity";
 import { getSpacePermission, getAccessibleSpaceIds } from "@/lib/auth/check-access";
+import { isTemplateInOrg } from "@/lib/templates/org-scope";
 import { z } from "zod";
 import { getBuiltinTemplateById } from "@/lib/templates/builtin";
 import { templateContentToYjsState } from "@/lib/editor/template-to-yjs";
@@ -26,6 +28,7 @@ import { canViewByClassification } from "@/lib/auth/rbac";
 import type { ClassificationLevel } from "@/types";
 import { recordIfRealSpace } from "@/lib/onboarding/progress";
 import { getSpaceBySlugForRequest } from "@/lib/org/scoped-space";
+import { validateParentInSpace } from "@/lib/documents/parent-guard";
 
 export async function GET(
   _request: NextRequest,
@@ -193,6 +196,14 @@ export async function POST(
     );
   }
 
+  // Le parent doit être un dossier lisible du même espace.
+  if (parentId) {
+    const parentCheck = await validateParentInSpace(user, parentId, space.id);
+    if (!parentCheck.ok) {
+      return NextResponse.json({ error: parentCheck.error }, { status: parentCheck.status });
+    }
+  }
+
   // Résoudre le contenu complet du template
   type TemplateContentData = { markdown?: string; database?: { name: string; columns: Array<{ name: string; type: string; config?: Record<string, unknown> }> } };
   let templateContent: TemplateContentData | null = null;
@@ -211,7 +222,11 @@ export async function POST(
         .where(eq(templates.id, templateId))
         .limit(1);
 
-      // Cloisonnement multi-tenant : modèle global, ou rattaché à un espace accessible.
+      // Cloisonnement multi-tenant : le modèle doit appartenir à l'organisation de l'espace.
+      if (tmpl && !isTemplateInOrg(tmpl, space.organizationId)) {
+        return NextResponse.json({ error: "Template introuvable" }, { status: 404 });
+      }
+      // Puis global (borné à l'org), ou rattaché à un espace accessible.
       if (tmpl && !tmpl.isGlobal) {
         const accessible = tmpl.spaceId ? await getAccessibleSpaceIds(user) : [];
         if (!tmpl.spaceId || !accessible.includes(tmpl.spaceId)) {
@@ -227,7 +242,37 @@ export async function POST(
   }
 
   const docSlug = slugify(title, { lower: true, strict: true });
-  const filePath = isFolder ? `${docSlug}/` : `${docSlug}.md`;
+  const docId = randomUUID();
+
+  // Ordre anti-course : la ligne `documents` est réservée d'abord (index unique
+  // (space_id, file_path), repli sur un chemin suffixé par l'id en cas
+  // d'homonyme) ; le fichier n'est écrit qu'ensuite, donc jamais sur le fichier
+  // d'un autre document.
+  const { row: doc, filePath } = await insertWithUniquePath(
+    docSlug,
+    docId,
+    isFolder,
+    async (candidate) => {
+      const [row] = await db
+        .insert(documents)
+        .values({
+          id: docId,
+          spaceId: space.id,
+          parentId,
+          title,
+          slug: docSlug,
+          filePath: candidate,
+          visibility: visibility || (space.type === "personal" ? "private" : "team"),
+          classification: (classification || space.classification || "internal") as ClassificationLevel,
+          isFolder,
+          templateId: templateId?.startsWith("builtin_") ? null : templateId,
+          createdBy: user.id,
+          contentText: content || null,
+        })
+        .returning();
+      return row;
+    },
+  );
 
   // Écrire le fichier sur le filesystem
   if (!isFolder) {
@@ -245,30 +290,23 @@ export async function POST(
         { error: String(err), spaceId: space.id },
         "Document file write or git commit failed"
       );
+      // Nettoyage limité à ce que cette opération a créé (ligne + son chemin).
+      try {
+        await db.delete(documents).where(eq(documents.id, docId));
+      } catch (delErr) {
+        logger.error({ error: String(delErr), documentId: docId }, "Failed to remove reserved document row");
+      }
+      try {
+        await deleteDocument(space.gitRepoPath, filePath);
+      } catch (delErr) {
+        logger.error({ error: String(delErr), documentId: docId }, "Failed to remove document file");
+      }
       return NextResponse.json(
         { error: "Impossible d'enregistrer le document : le dépôt de l'espace est inaccessible." },
         { status: 500 }
       );
     }
   }
-
-  // Inserer en BDD
-  const [doc] = await db
-    .insert(documents)
-    .values({
-      spaceId: space.id,
-      parentId,
-      title,
-      slug: docSlug,
-      filePath,
-      visibility: visibility || (space.type === "personal" ? "private" : "team"),
-      classification: (classification || space.classification || "internal") as ClassificationLevel,
-      isFolder,
-      templateId: templateId?.startsWith("builtin_") ? null : templateId,
-      createdBy: user.id,
-      contentText: content || null,
-    })
-    .returning();
 
   // Initialiser le Yjs doc depuis le template (markdown + optionnel: bloc base de données)
   if (!isFolder && templateContent) {

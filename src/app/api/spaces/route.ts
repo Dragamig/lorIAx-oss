@@ -4,10 +4,21 @@ import { spaces, spacePermissions, teamMembers, users } from "@/lib/db/schema";
 import { eq, or, inArray, and } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { hasGlobalRole } from "@/lib/auth/rbac";
+import { spaceColumns, projectSpace } from "@/lib/db/projections";
 import { z } from "zod";
 import { getRequestOrgId } from "@/lib/org/get-request-org";
 import logger from "@/lib/logger";
 import { assertSpaceQuota, insertSpace, afterSpaceCreated } from "@/lib/spaces/create-space";
+
+// La liste ajoute les propriétaires : `ownerUserId` sert à résoudre l'avatar et n'est jamais renvoyé.
+const spaceListColumns = {
+  ...spaceColumns,
+  ownerUserId: spaces.ownerUserId,
+  ownerTeamId: spaces.ownerTeamId,
+};
+type SpaceListRow = {
+  [K in keyof typeof spaceListColumns]: (typeof spaces.$inferSelect)[K];
+};
 
 export async function GET() {
   const user = await getSessionUser();
@@ -24,9 +35,11 @@ export async function GET() {
   }
 
   // Helper : enrichir les espaces avec l'avatar du propriétaire
-  async function withOwnerAvatars(spaceList: (typeof spaces.$inferSelect)[]) {
+  async function withOwnerAvatars(spaceList: SpaceListRow[]) {
     const ownerIds = [...new Set(spaceList.filter((s) => s.ownerUserId).map((s) => s.ownerUserId!))];
-    if (ownerIds.length === 0) return spaceList.map((s) => ({ ...s, ownerAvatarUrl: null }));
+    if (ownerIds.length === 0) {
+      return spaceList.map(({ ownerUserId: _o, ...s }) => ({ ...projectSpace(s), ownerTeamId: s.ownerTeamId, ownerAvatarUrl: null }));
+    }
 
     const owners = await db
       .select({ id: users.id, avatarUrl: users.avatarUrl, email: users.email })
@@ -34,10 +47,11 @@ export async function GET() {
       .where(inArray(users.id, ownerIds));
 
     const ownerMap = new Map(owners.map((o) => [o.id, o]));
-    return spaceList.map((s) => {
-      const owner = s.ownerUserId ? ownerMap.get(s.ownerUserId) : null;
+    return spaceList.map(({ ownerUserId, ...s }) => {
+      const owner = ownerUserId ? ownerMap.get(ownerUserId) : null;
       return {
-        ...s,
+        ...projectSpace(s),
+        ownerTeamId: s.ownerTeamId,
         ownerAvatarUrl: owner?.avatarUrl ?? null,
         ownerEmail: owner?.email ?? null,
       };
@@ -46,7 +60,7 @@ export async function GET() {
 
   // Admins voient tous les espaces de l'organisation
   if (hasGlobalRole(user.globalRole, "admin")) {
-    const allSpaces = await db.select().from(spaces)
+    const allSpaces = await db.select(spaceListColumns).from(spaces)
       .where(eq(spaces.organizationId, orgId))
       .orderBy(spaces.name);
     return NextResponse.json(await withOwnerAvatars(allSpaces));
@@ -77,7 +91,7 @@ export async function GET() {
 
   // Espaces accessibles (hors secret sauf si membre/admin), filtrés par org
   const allAccessible = await db
-    .select()
+    .select(spaceListColumns)
     .from(spaces)
     .where(
       and(
@@ -175,5 +189,5 @@ export async function POST(request: Request) {
     );
   }
 
-  return NextResponse.json(space, { status: 201 });
+  return NextResponse.json(projectSpace(space), { status: 201 });
 }

@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "crypto";
 import { db } from "@/lib/db";
 import { apiKeys, users } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
+import { checkAccountUsable } from "./account-state";
 
 const KEY_PREFIX = "lrx_";
 
@@ -16,6 +17,8 @@ export const API_KEY_SCOPES = [
   "calendars:write",
   "media:read",
   "media:write",
+  "databases:read",
+  "databases:write",
 ] as const;
 
 export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
@@ -49,7 +52,12 @@ export function hashApiKey(key: string): string {
  * Resolve an API key to a user + scopes.
  * Returns null if the key is invalid, revoked, or expired.
  */
-export async function resolveApiKey(key: string): Promise<{
+export type ApiKeyFailureReason = "malformed" | "unknown_key" | "revoked" | "expired" | "account_unusable";
+
+/** Rappel de refus : la raison, et le compte propriétaire quand la clé existe. */
+export type ApiKeyFailureHandler = (reason: ApiKeyFailureReason, userId: string | null) => void;
+
+export async function resolveApiKey(key: string, onFailure?: ApiKeyFailureHandler): Promise<{
   userId: string;
   email: string;
   name: string;
@@ -58,7 +66,15 @@ export async function resolveApiKey(key: string): Promise<{
   scopes: ApiKeyScope[];
   keyId: string;
 } | null> {
-  if (!key.startsWith(KEY_PREFIX)) return null;
+  const fail = (reason: ApiKeyFailureReason, userId: string | null = null): null => {
+    try {
+      onFailure?.(reason, userId);
+    } catch {
+      // La journalisation ne doit jamais faire échouer la requête.
+    }
+    return null;
+  };
+  if (!key.startsWith(KEY_PREFIX)) return fail("malformed");
 
   const hash = hashApiKey(key);
 
@@ -73,21 +89,27 @@ export async function resolveApiKey(key: string): Promise<{
       name: users.name,
       globalRole: users.globalRole,
       capabilities: users.capabilities,
+      suspendedAt: users.suspendedAt,
+      emailVerifiedAt: users.emailVerifiedAt,
+      mustResetPassword: users.mustResetPassword,
     })
     .from(apiKeys)
     .innerJoin(users, eq(apiKeys.userId, users.id))
     .where(eq(apiKeys.keyHash, hash))
     .limit(1);
 
-  if (result.length === 0) return null;
+  if (result.length === 0) return fail("unknown_key");
 
   const row = result[0];
 
   // Check revoked
-  if (row.revokedAt) return null;
+  if (row.revokedAt) return fail("revoked", row.userId);
+
+  // Compte suspendu (V7.4.5), non vérifié ou en changement forcé (V6.3.4) : voie non interactive, refus.
+  if (checkAccountUsable(row, { via: "api_key" })) return fail("account_unusable", row.userId);
 
   // Check expired
-  if (row.expiresAt && new Date(row.expiresAt) < new Date()) return null;
+  if (row.expiresAt && new Date(row.expiresAt) < new Date()) return fail("expired", row.userId);
 
   // Update lastUsedAt (non-blocking)
   db.update(apiKeys)

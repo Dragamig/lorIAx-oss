@@ -141,6 +141,7 @@ function formDataRequest(spaceId: string | null) {
   return new NextRequest("http://victime.example.com/api/studio/images", {
     method: "POST",
     body: fd,
+    headers: { "content-length": "1000" },
   });
 }
 

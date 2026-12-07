@@ -4,10 +4,10 @@
 import { defaultCache } from "@serwist/turbopack/worker";
 import type { PrecacheEntry, SerwistGlobalConfig } from "serwist";
 import { DEFAULT_LOCALE } from "@/i18n/config";
+import { ALLOWED_RUNTIME_CACHES, isNeverCachedPath } from "@/lib/offline/sw-policy";
 import {
   CacheFirst,
   ExpirationPlugin,
-  NetworkFirst,
   NetworkOnly,
   Serwist,
   StaleWhileRevalidate,
@@ -42,12 +42,11 @@ const serwist = new Serwist({
         ],
       }),
     },
-    // S3/Garage images — CacheFirst, 30 days
+    // Images S3/Garage servies hors /api (URL publique du stockage) — CacheFirst, 30 jours.
+    // Les réponses de /api (dont l'avatar) ne sont jamais copiées localement.
     {
       matcher: ({ request, url }) =>
-        request.destination === "image" &&
-        (url.pathname.startsWith("/loriax-files/") ||
-          url.pathname.startsWith("/api/user/avatar")),
+        request.destination === "image" && url.pathname.startsWith("/loriax-files/"),
       handler: new CacheFirst({
         cacheName: "s3-images",
         plugins: [
@@ -58,60 +57,17 @@ const serwist = new Serwist({
         ],
       }),
     },
-    // API spaces / document tree — NetworkFirst, 5 min fallback
+    // Toute l'API et les canaux temps réel : réseau seul, jamais de cache (ASVS V14.3.2).
+    // Placé avant defaultCache, dont la règle « apis » mettrait en cache les GET pendant 24 h.
     {
-      matcher: ({ url }) => url.pathname.startsWith("/api/spaces"),
-      handler: new NetworkFirst({
-        cacheName: "api-spaces",
-        networkTimeoutSeconds: 5,
-        plugins: [
-          new ExpirationPlugin({
-            maxEntries: 50,
-            maxAgeSeconds: 60 * 5, // 5 minutes
-          }),
-        ],
-      }),
-    },
-    // Auth, WebSocket, AI, Meet — NetworkOnly (never cache)
-    {
-      matcher: ({ url }) =>
-        url.pathname.startsWith("/api/auth/") ||
-        url.pathname.startsWith("/ws/") ||
-        url.pathname.startsWith("/api/ai/") ||
-        url.pathname.startsWith("/api/meet/") ||
-        url.pathname === "/api/ping" ||
-        url.pathname === "/api/health",
+      matcher: ({ url }) => isNeverCachedPath(url.pathname),
       handler: new NetworkOnly(),
     },
-    // Document content APIs : NetworkOnly (contenu toujours frais ; /api/attachments/ est l'alias permanent des médias, remplaçables : jamais de cache)
-    {
-      matcher: ({ url }) =>
-        url.pathname.startsWith("/api/documents/") ||
-        url.pathname.startsWith("/api/mindmap/") ||
-        url.pathname.startsWith("/api/whiteboard/") ||
-        url.pathname.startsWith("/api/attachments/") ||
-        url.pathname.startsWith("/api/media/") ||
-        (url.pathname.startsWith("/api/public/") && url.pathname.includes("/media/")),
-      handler: new NetworkOnly(),
-    },
-    // Navigation (pages HTML) :
-    // - Dev : NetworkOnly — cohérent avec defaultCache Turbopack, jamais de cache HTML en dev
-    // - Prod : NetworkFirst — réseau prioritaire, cache fallback si offline
+    // Navigation (pages HTML authentifiées) : réseau seul, jamais de copie locale.
+    // Hors ligne, le repli `fallbacks` ci-dessous sert la page /offline.
     {
       matcher: ({ request }) => request.mode === "navigate",
-      handler:
-        process.env.NODE_ENV === "production"
-          ? new NetworkFirst({
-              cacheName: "pages-v2",
-              networkTimeoutSeconds: 4,
-              plugins: [
-                new ExpirationPlugin({
-                  maxEntries: 30,
-                  maxAgeSeconds: 60 * 60 * 24,
-                }),
-              ],
-            })
-          : new NetworkOnly(),
+      handler: new NetworkOnly(),
     },
     // Payloads RSC (navigation SPA Next.js) — jamais de cache, toujours le réseau
     {
@@ -135,13 +91,7 @@ const serwist = new Serwist({
   },
 });
 
-// Caches runtime autorisés — tout autre cache (ancienne stratégie renommée, etc.) est supprimé à l'activation
-const ALLOWED_RUNTIME_CACHES = new Set([
-  "google-fonts",
-  "s3-images",
-  "api-spaces",
-  "pages-v2",
-]);
+// Caches runtime autorisés : voir sw-policy.ts. Tout autre cache est supprimé à l'activation.
 
 self.addEventListener("activate", (event: ExtendableEvent) => {
   event.waitUntil(

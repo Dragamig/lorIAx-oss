@@ -1,8 +1,15 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/get-user";
-import { SignJWT } from "jose";
+import { signWsToken } from "@/lib/collab/sign-ws-token";
 import { getRequestOrgId } from "@/lib/org/get-request-org";
 import logger from "@/lib/logger";
+import { checkRateLimitAsync, RATE_LIMITS } from "@/lib/rate-limit";
+import { checkAccountUsable, loadAccountState, type AccountState, type AccountVia } from "@/lib/auth/account-state";
+
+/** Compte absent : refus (fail-closed). */
+function accountUnusableReason(state: AccountState | null, via: AccountVia) {
+  return state ? checkAccountUsable(state, { via }) : "suspended";
+}
 
 /**
  * GET /api/auth/ws-token
@@ -22,9 +29,26 @@ export async function GET() {
     return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
   }
 
-  const secret = process.env.NEXTAUTH_SECRET;
-  if (!secret) {
-    return NextResponse.json({ error: "Configuration manquante" }, { status: 500 });
+  const rl = await checkRateLimitAsync(`ws_token:${user.id}`, RATE_LIMITS.wsToken);
+  if (!rl.success) {
+    return NextResponse.json(
+      { error: "Trop de requêtes" },
+      { status: 429, headers: { "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)) } }
+    );
+  }
+
+  // Voie non interactive (V6.3.4) : état de compte relu en base, mêmes contrôles que les autres voies.
+  const reason = accountUnusableReason(await loadAccountState(user.id), "ws_token");
+  if (reason) {
+    logger.warn({ userId: user.id, reason }, "[ws-token] Compte inutilisable, jeton refusé");
+    return NextResponse.json({ error: "Compte inutilisable" }, { status: 403 });
+  }
+
+  // R17 : le jeton est lié à la session. Une session sans `sid` (jeton antérieur à
+  // auth_sessions) doit se reconnecter.
+  const sid = (user as { sid?: string }).sid;
+  if (!sid) {
+    return NextResponse.json({ error: "Session à renouveler" }, { status: 401 });
   }
 
   // Fail-closed : sans organisation résolue, pas de jeton WebSocket
@@ -35,20 +59,8 @@ export async function GET() {
   }
 
   try {
-    const key = new TextEncoder().encode(secret);
-    const token = await new SignJWT({
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      globalRole: user.globalRole,
-      avatarUrl: user.avatarUrl ?? null,
-      orgId,
-    })
-      .setProtectedHeader({ alg: "HS256" })
-      .setIssuedAt()
-      .setExpirationTime("60s")
-      .sign(key);
-
+    const token = await signWsToken(user, { orgId, expiresIn: "60s" });
+    if (!token) return NextResponse.json({ error: "Session à renouveler" }, { status: 401 });
     return NextResponse.json({ token });
   } catch {
     return NextResponse.json({ error: "Token generation failed" }, { status: 500 });

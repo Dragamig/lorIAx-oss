@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { getDdlDb } from "@/lib/db/ddl";
 import { documentEmbeddings, documents } from "@/lib/db/schema";
 import { eq, sql } from "drizzle-orm";
 import logger from "@/lib/logger";
@@ -284,14 +285,15 @@ export async function isEmbeddingConfiguredAsync(): Promise<boolean> {
  * changement de dimension est géré par la route de ré-indexation (DROP+ADD).
  */
 export async function ensureDocumentEmbeddingSchema(): Promise<void> {
-  await db.execute(sql`CREATE EXTENSION IF NOT EXISTS vector;`);
+  const ddl = getDdlDb();
+  await ddl.execute(sql`CREATE EXTENSION IF NOT EXISTS vector;`);
   const dimension = await getActiveEmbeddingDimension();
-  await db.execute(
+  await ddl.execute(
     sql.raw(
       `ALTER TABLE document_embeddings ADD COLUMN IF NOT EXISTS embedding vector(${dimension});`
     )
   );
-  await db.execute(
+  await ddl.execute(
     sql`CREATE INDEX IF NOT EXISTS idx_embeddings_vector ON document_embeddings USING hnsw (embedding vector_cosine_ops);`
   );
 }

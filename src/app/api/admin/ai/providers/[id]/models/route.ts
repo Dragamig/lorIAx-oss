@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { aiProviders } from "@/lib/db/schema";
 import { decrypt } from "@/lib/crypto";
+import { secretContext } from "@/lib/crypto-format";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { hasGlobalRole } from "@/lib/auth/rbac";
 import { detectModels, detectRerankModels } from "@/lib/ai/detect-models";
@@ -50,7 +51,7 @@ export async function GET(
   let apiKey: string | null = null;
   if (provider.apiKeyEnc) {
     try {
-      apiKey = decrypt(provider.apiKeyEnc);
+      apiKey = decrypt(provider.apiKeyEnc, secretContext("ai_providers", "api_key_enc", provider.id));
     } catch (err) {
       logger.warn({ err, providerId: id }, "Failed to decrypt provider API key");
     }

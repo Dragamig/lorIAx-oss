@@ -17,6 +17,7 @@ vi.mock("@/lib/auth/get-user", () => ({
   getSessionUser: vi.fn(async () => ({ id: "admin", globalRole: "admin" })),
 }));
 vi.mock("@/lib/org/get-request-org", () => ({ getRequestOrgId: vi.fn(async () => "org-a") }));
+vi.mock("@/lib/auth/check-access", () => ({ getSpacePermission: vi.fn(async () => "admin") }));
 vi.mock("@/lib/calendar/auto-provision", () => ({
   subscribeToTeamCalendar: vi.fn(),
   unsubscribeFromTeamCalendar: vi.fn(async () => {}),

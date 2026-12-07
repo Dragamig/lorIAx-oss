@@ -15,8 +15,19 @@ export async function POST(req: Request) {
 
   try {
     const name = typeof body.name === "string" ? body.name : undefined;
-    const result = await completePasskeyEnrollment(user.id, body.response, name);
+    const result = await completePasskeyEnrollment(
+      user.id,
+      body.response,
+      name,
+      typeof body.emailCode === "string" ? body.emailCode : undefined,
+    );
     if (!result.ok) {
+      if (result.reason === "email_proof") {
+        return NextResponse.json(
+          { error: "Code reçu par e-mail incorrect ou expiré", code: "email_proof_required" },
+          { status: 403 },
+        );
+      }
       return NextResponse.json({ error: "Clé d'accès refusée", code: "invalid_passkey" }, { status: 400 });
     }
     clearAuthUserStateCache(user.id);

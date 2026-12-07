@@ -156,12 +156,13 @@ export async function buildMediaContext(input: {
   query: string;
   user: SessionUser;
   orgId: string | null;
+  locality: ProviderLocality;
 }): Promise<string> {
-  const { query, user, orgId } = input;
+  const { query, user, orgId, locality } = input;
   if (query.length <= 3 || !orgId) return "";
   try {
     if (await isModuleActive("library", orgId)) {
-      return await buildMediaChatContext(user, orgId, query);
+      return await buildMediaChatContext(user, orgId, query, locality);
     }
   } catch (err) {
     console.error("[Cinder] media context error:", err);

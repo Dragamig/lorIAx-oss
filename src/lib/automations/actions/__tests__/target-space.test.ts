@@ -369,7 +369,7 @@ describe("create_design : cloisonnement de l'espace cible", () => {
     expect(mockedUpload).not.toHaveBeenCalled();
   });
 
-  it("sans espace ni ancre : le gabarit est instancié, le versement échoue clairement", async () => {
+  it("sans espace ni ancre : refus explicite avant toute instanciation", async () => {
     const orphan: AutomationRow = {
       ...automation,
       spaceId: null,
@@ -380,8 +380,8 @@ describe("create_design : cloisonnement de l'espace cible", () => {
         event: "manual",
       })
     ).rejects.toThrow(/organisation de l'automatisation indéterminable/);
-    expect(mockedInstantiate).toHaveBeenCalledWith("tpl-global", {}, {
-      spaceId: undefined,
-    });
+    // Sans organisation d'ancre, refus avant toute instanciation (le gabarit
+    // est désormais cloisonné par organisation).
+    expect(mockedInstantiate).not.toHaveBeenCalled();
   });
 });

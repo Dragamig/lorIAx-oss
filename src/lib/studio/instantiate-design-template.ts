@@ -5,7 +5,9 @@
  * « variabilisés » (repérés par une propriété custom `layerId` stable dans le
  * JSON Fabric) par les valeurs fournies.
  *
- * Siloing : un template non-global ne peut être instancié que depuis son espace
+ * Siloing : un template n'est instanciable que dans son organisation
+ * (`organization_id`), sauf un modèle système (`is_system`), visible de toutes.
+ * Un template non-global ne peut être instancié que depuis son espace
  * (paramètre `spaceId`) — sinon il est traité comme introuvable (pas de leak).
  *
  * Code pur JS sur le JSON Fabric (`canvas.toJSON()`) : aucune dépendance à
@@ -14,6 +16,7 @@
 import { db } from "@/lib/db";
 import { designTemplates } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
+import { isDesignTemplateInOrg } from "./org-scope";
 import type { DesignDocument } from "@/components/editor/extensions/design-constants";
 
 /** Levée quand le template de design est introuvable (ou hors périmètre d'espace). */
@@ -57,7 +60,7 @@ function walkObjects(objects: FabricObject[] | undefined, visit: (obj: FabricObj
 export async function instantiateDesignTemplate(
   templateId: string,
   values: Record<string, string>,
-  opts: { spaceId?: string } = {}
+  opts: { spaceId?: string; orgId: string | null }
 ): Promise<InstantiatedDesign> {
   const [tpl] = await db
     .select()
@@ -66,11 +69,17 @@ export async function instantiateDesignTemplate(
     .limit(1);
   if (!tpl) throw new DesignTemplateNotFoundError(templateId);
 
+  // Cloisonnement d'organisation (ASVS lot 2, I2) : fail-closed. Un modèle non
+  // rattaché ou d'une autre organisation est introuvable, sauf modèle système.
+  if (!isDesignTemplateInOrg(tpl, opts.orgId)) {
+    throw new DesignTemplateNotFoundError(templateId);
+  }
+
   // Siloing : un template non-global exige un `spaceId` fourni ET correspondant.
   // On ne saute PAS le contrôle quand `opts.spaceId` est indéfini, sinon un
   // template d'espace d'une autre org serait instanciable si son UUID est connu
   // (undefined ≠ spaceId → introuvable).
-  if (!tpl.isGlobal && tpl.spaceId !== opts.spaceId) {
+  if (!tpl.isSystem && !tpl.isGlobal && tpl.spaceId !== opts.spaceId) {
     throw new DesignTemplateNotFoundError(templateId);
   }
 

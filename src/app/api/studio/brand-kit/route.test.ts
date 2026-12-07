@@ -14,7 +14,7 @@ vi.mock("@/lib/auth/require-org-scoped", () => ({
   requireOrgScoped: h.ctx,
   OrgScopeError: class extends Error {},
 }));
-vi.mock("@/lib/auth/check-access", () => ({ isGlobalAdmin: () => true }));
+vi.mock("@/lib/auth/org-admin", () => ({ isOrgAdministrator: async () => true }));
 vi.mock("@/lib/media/access", () => ({
   getMediaForAccess: h.row,
   resolveMediaAccess: h.access,

@@ -38,7 +38,7 @@ function nodeToMarkdown(node: Record<string, unknown>): string {
       return inlineContent(content) + "\n";
 
     case "heading": {
-      const level = Math.min(6, Math.max(1, Math.trunc(Number(attrs?.level)) || 1));
+      const level = (attrs?.level as number) || 1;
       return "#".repeat(level) + " " + inlineContent(content) + "\n";
     }
 

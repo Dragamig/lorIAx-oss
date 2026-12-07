@@ -34,7 +34,7 @@ function post(name: string, type: string, size: number) {
   bytes.set([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]); // ftypisom
   const form = new FormData();
   form.append("file", new File([bytes], name, { type }));
-  return new NextRequest("http://x/api/media", { method: "POST", body: form });
+  return new NextRequest("http://x/api/media", { method: "POST", body: form, headers: { "content-length": String(size + 1000) } });
 }
 
 beforeEach(() => h.ingest.mockClear());

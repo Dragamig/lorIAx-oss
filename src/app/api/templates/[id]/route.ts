@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { templates } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { getAccessibleSpaceIds } from "@/lib/auth/check-access";
+import { getRequestOrgId } from "@/lib/org/get-request-org";
+import { isSystemTemplate, isTemplateInOrg } from "@/lib/templates/org-scope";
 import { canManageTemplateCategory } from "@/lib/auth/rbac";
 import { z } from "zod";
 import { getBuiltinTemplateById } from "@/lib/templates/builtin";
@@ -11,16 +13,16 @@ import { deriveTemplateVariables } from "@/lib/automations/template-variables";
 import type { SessionUser } from "@/types";
 
 /**
- * Cloisonnement multi-tenant des modèles DB : un modèle est accessible dans
- * l'org courante s'il est global (instance-wide, cf. route liste) ou attaché à
- * un espace accessible dans cette org. Un modèle greffé sur l'espace d'un autre
- * tenant ne résout jamais → l'appelant renvoie 404 (fail-closed). Mirroir de
- * la logique de visibilité de `GET /api/templates`.
+ * Cloisonnement multi-tenant des modèles DB : le modèle doit appartenir à
+ * l'organisation courante (`organization_id`), puis être global (borné à cette
+ * org) ou attaché à un espace accessible. Sinon l'appelant renvoie 404
+ * (fail-closed). Miroir de la visibilité de `GET /api/templates`.
  */
 async function isTemplateAccessible(
   user: SessionUser,
-  template: { isGlobal: boolean; spaceId: string | null }
+  template: { organizationId: string | null; isGlobal: boolean; spaceId: string | null; isSystem?: boolean }
 ): Promise<boolean> {
+  if (!isTemplateInOrg(template, await getRequestOrgId(user))) return false;
   if (template.isGlobal) return true;
   if (!template.spaceId) return false;
   const accessibleIds = await getAccessibleSpaceIds(user);
@@ -97,6 +99,11 @@ export async function PATCH(
     return NextResponse.json({ error: "Template introuvable" }, { status: 404 });
   }
 
+  // Modèle système (seed) : lecture seule pour toutes les organisations.
+  if (isSystemTemplate(existing)) {
+    return NextResponse.json({ error: "Modèle système en lecture seule" }, { status: 403 });
+  }
+
   // Droits sur la catégorie actuelle ET, si elle change, sur la nouvelle catégorie.
   if (
     !canManageTemplateCategory(user.globalRole, user.capabilities, existing.category) ||
@@ -117,7 +124,7 @@ export async function PATCH(
   const [updated] = await db
     .update(templates)
     .set(updates)
-    .where(eq(templates.id, id))
+    .where(and(eq(templates.id, id), eq(templates.organizationId, existing.organizationId as string), eq(templates.isSystem, false)))
     .returning();
 
   if (!updated) {
@@ -150,13 +157,18 @@ export async function DELETE(
     return NextResponse.json({ error: "Template introuvable" }, { status: 404 });
   }
 
+  // Modèle système (seed) : lecture seule pour toutes les organisations.
+  if (isSystemTemplate(existing)) {
+    return NextResponse.json({ error: "Modèle système en lecture seule" }, { status: 403 });
+  }
+
   if (!canManageTemplateCategory(user.globalRole, user.capabilities, existing.category)) {
     return NextResponse.json({ error: "Droits insuffisants sur ce modèle" }, { status: 403 });
   }
 
   const [deleted] = await db
     .delete(templates)
-    .where(eq(templates.id, id))
+    .where(and(eq(templates.id, id), eq(templates.organizationId, existing.organizationId as string), eq(templates.isSystem, false)))
     .returning();
 
   if (!deleted) {

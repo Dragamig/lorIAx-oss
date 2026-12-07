@@ -4,6 +4,7 @@
  * enregistrement du dernier corps reçu par le point d'entrée public.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createHmac } from "node:crypto";
 
 const h = vi.hoisted(() => ({
   user: { id: "u1", globalRole: "admin", capabilities: [] as string[] },
@@ -188,6 +189,18 @@ describe("GET base-lié", () => {
   });
 });
 
+describe("point d'entrée public : débit (item 49)", () => {
+  it("au-delà du plafond par IP : 429 avant toute lecture en base", async () => {
+    h.selectRows = [];
+    const hookParams = { params: Promise.resolve({ token: "c".repeat(48) }) };
+    const mk = () =>
+      new Request("http://x", { method: "POST", body: "{}", headers: { "x-forwarded-for": "203.0.113.77" } });
+    let last = 0;
+    for (let i = 0; i < 80; i++) last = (await HOOK(mk() as never, hookParams)).status;
+    expect(last).toBe(429);
+  });
+});
+
 describe("point d'entrée public : lastReceived", () => {
   const tokenHex = "a".repeat(48);
   const hookParams = { params: Promise.resolve({ token: tokenHex }) };
@@ -210,6 +223,30 @@ describe("point d'entrée public : lastReceived", () => {
     const lr = writtenLastReceived()!;
     expect(lr.body).toBeNull();
     expect(lr.truncated).toBe(true);
+  });
+
+  it("webhook sans secret en base : refusé (404), aucune écriture (item 49)", async () => {
+    h.selectRows = [{ ...stored, triggerConfig: { token: "a".repeat(48) } }];
+    const res = await HOOK(json({ a: 1 }) as never, hookParams);
+    expect(res.status).toBe(404);
+    expect(h.updated).toBeNull();
+    expect(h.executeCalls).toBe(0);
+  });
+
+  it("signature HMAC valide du corps : accepté sans en-tête secret", async () => {
+    h.selectRows = [stored];
+    const raw = JSON.stringify({ hello: "x" });
+    const sig = createHmac("sha256", "b".repeat(48)).update(raw).digest("hex");
+    const ok = await HOOK(
+      new Request("http://x", { method: "POST", body: raw, headers: { "x-webhook-signature": `sha256=${sig}` } }) as never,
+      hookParams
+    );
+    expect(ok.status).toBe(200);
+    const bad = await HOOK(
+      new Request("http://x", { method: "POST", body: raw + " ", headers: { "x-webhook-signature": `sha256=${sig}` } }) as never,
+      hookParams
+    );
+    expect(bad.status).toBe(404);
   });
 
   it("secret invalide : aucune écriture", async () => {

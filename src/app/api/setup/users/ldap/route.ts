@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { systemSettings } from "@/lib/db/schema";
 import { encrypt } from "@/lib/crypto";
+import { settingSecretContext } from "@/lib/crypto-format";
 import { guardSetupRoute } from "@/lib/setup/guards";
 import logger from "@/lib/logger";
 
@@ -72,7 +73,7 @@ export async function POST(request: NextRequest) {
 
     // Encrypt password if provided
     if (body.ldapBindPassword && body.ldapBindPassword.length > 0) {
-      ldapSettings.ldapBindPassword = encrypt(body.ldapBindPassword);
+      ldapSettings.ldapBindPassword = encrypt(body.ldapBindPassword, settingSecretContext("ldap", "ldapBindPassword"));
     }
 
     const now = new Date();

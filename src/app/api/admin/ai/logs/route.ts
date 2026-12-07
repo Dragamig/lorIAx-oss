@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/get-user";
-import { hasGlobalRole } from "@/lib/auth/rbac";
+import { hasGlobalRole, INSTANCE_ADMIN_ONLY_MESSAGE } from "@/lib/auth/rbac";
 import { db } from "@/lib/db";
 import { aiUsageLogs, aiUsageTypeEnum, aiLogStatusEnum } from "@/lib/db/schema-ai";
 import { users, aiProviders } from "@/lib/db/schema";
@@ -23,8 +23,8 @@ const SORTABLE_COLUMNS: Record<string, AnyColumn> = {
 
 export async function GET(request: NextRequest) {
   const user = await getSessionUser();
-  if (!user || !hasGlobalRole(user.globalRole, "admin")) {
-    return NextResponse.json({ error: "Non autorisé" }, { status: 403 });
+  if (!user || !hasGlobalRole(user.globalRole, "super_admin")) {
+    return NextResponse.json({ error: INSTANCE_ADMIN_ONLY_MESSAGE }, { status: 403 });
   }
 
   const { searchParams } = new URL(request.url);

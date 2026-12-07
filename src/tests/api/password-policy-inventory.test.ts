@@ -19,7 +19,7 @@ function walk(dir: string, out: string[] = []): string[] {
 const RANDOM_SECRET_FILES = ["src/app/api/admin/users/route.ts"];
 
 describe("politique de mot de passe : inventaire des routes", () => {
-  const files = walk(join(process.cwd(), "src/app/api")).filter((f) => /bcrypt\.hash\(/.test(readFileSync(f, "utf8")));
+  const files = walk(join(process.cwd(), "src/app/api")).filter((f) => /bcrypt\.hash\(|hashPassword\(/.test(readFileSync(f, "utf8")));
 
   it("trouve les routes qui hachent un mot de passe", () => {
     expect(files.length).toBeGreaterThanOrEqual(5);

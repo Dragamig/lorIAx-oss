@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
-import { MoreVertical, Trash2, Shield, ShieldCheck, ShieldAlert, ShieldOff, KeyRound, UserPlus, BadgeCheck, MailWarning, Send } from "lucide-react";
+import { MoreVertical, Trash2, Shield, ShieldCheck, ShieldAlert, ShieldOff, KeyRound, Ticket, Copy, UserPlus, BadgeCheck, MailWarning, Send } from "lucide-react";
 import { Hint } from "@/components/ui/hint";
 import { HelpTip } from "@/components/ui/help-tip";
 import { VizHashAvatar } from "@/components/ui/vizhash-avatar";
@@ -98,6 +98,13 @@ export function AdminUsersTab() {
   const [mfaStatuses, setMfaStatuses] = useState<Record<string, MfaStatus>>({});
   const [mfaResetTarget, setMfaResetTarget] = useState<AdminUser | null>(null);
   const [mfaResetting, setMfaResetting] = useState(false);
+  const [mfaResetPassword, setMfaResetPassword] = useState("");
+  const [mfaReauthRequired, setMfaReauthRequired] = useState(false);
+  const [codeTarget, setCodeTarget] = useState<AdminUser | null>(null);
+  const [codePassword, setCodePassword] = useState("");
+  const [codeBusy, setCodeBusy] = useState(false);
+  const [codeReauthRequired, setCodeReauthRequired] = useState(false);
+  const [issuedCode, setIssuedCode] = useState<{ code: string; expiresAt: string } | null>(null);
 
   // Dialog state
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -140,19 +147,68 @@ export function AdminUsersTab() {
   async function resetMfa(u: AdminUser) {
     setMfaResetting(true);
     try {
-      const res = await fetch(`/api/admin/users/${u.id}/mfa/reset`, { method: "POST" });
+      const res = await fetch(`/api/admin/users/${u.id}/mfa/reset`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: mfaResetPassword }),
+      });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        setMfaReauthRequired(data.code === "reauth_required");
         toast.error(data.error ?? "Erreur lors de la réinitialisation de la MFA");
         return;
       }
       toast.success(`MFA de ${u.name} réinitialisée`, { description: "Ses sessions ont été fermées." });
       setMfaResetTarget(null);
+      setMfaResetPassword("");
+      setMfaReauthRequired(false);
       fetchMfaStatuses();
     } catch {
       toast.error("Erreur réseau lors de la réinitialisation de la MFA");
     } finally {
       setMfaResetting(false);
+    }
+  }
+
+  function closeCodeDialog() {
+    setCodeTarget(null);
+    setCodePassword("");
+    setCodeReauthRequired(false);
+    setIssuedCode(null);
+  }
+
+  async function generateEnrollCode(u: AdminUser) {
+    setCodeBusy(true);
+    try {
+      const res = await fetch(`/api/admin/users/${u.id}/mfa/enroll-code`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: codePassword }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCodeReauthRequired(data.code === "reauth_required");
+        toast.error(data.error ?? "Erreur lors de la génération du code");
+        return;
+      }
+      setCodePassword("");
+      setCodeReauthRequired(false);
+      setIssuedCode({ code: data.code, expiresAt: data.expiresAt });
+      toast.success(`Code d'enrôlement généré pour ${u.name}`);
+    } catch {
+      toast.error("Erreur réseau lors de la génération du code");
+    } finally {
+      setCodeBusy(false);
+    }
+  }
+
+  async function copyIssuedCode() {
+    if (!issuedCode) return;
+    try {
+      await navigator.clipboard.writeText(issuedCode.code);
+      toast.success("Code copié");
+    } catch {
+      toast.error("Copie impossible, recopiez le code à la main");
     }
   }
 
@@ -440,6 +496,30 @@ export function AdminUsersTab() {
                       </Hint>
                     );
                   })()}
+                  {(() => {
+                    const hasFactor = !!mfaStatuses[u.id]?.enabled;
+                    const protectedTarget = u.globalRole === "super_admin" && currentRole !== "super_admin";
+                    const blocked = hasFactor || protectedTarget;
+                    const tip = protectedTarget
+                      ? "Seul un super admin peut générer un code pour un super admin"
+                      : hasFactor
+                        ? "Ce compte a déjà une méthode MFA"
+                        : `Générer un code d'enrôlement MFA à transmettre à ${u.name} (valable 24 h, usage unique)`;
+                    return (
+                      <Hint label={tip} disabled={blocked}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="min-h-6 min-w-6"
+                          aria-label={`Générer un code d'enrôlement MFA pour ${u.name}`}
+                          disabled={blocked}
+                          onClick={() => setCodeTarget(u)}
+                        >
+                          <Ticket className="h-4 w-4" />
+                        </Button>
+                      </Hint>
+                    );
+                  })()}
                   {!u.emailVerifiedAt && (
                     <>
                       <Hint label={`Renvoyer le lien de vérification à ${u.email}`}>
@@ -515,7 +595,7 @@ export function AdminUsersTab() {
       </div>
 
       {/* Panneau de confirmation : réinitialisation de la MFA */}
-      <Dialog open={mfaResetTarget !== null} onOpenChange={(o) => !o && !mfaResetting && setMfaResetTarget(null)}>
+      <Dialog open={mfaResetTarget !== null} onOpenChange={(o) => { if (!o && !mfaResetting) { setMfaResetTarget(null); setMfaResetPassword(""); setMfaReauthRequired(false); } }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Réinitialiser la MFA de {mfaResetTarget?.name} ?</DialogTitle>
@@ -526,8 +606,24 @@ export function AdminUsersTab() {
               ? "Cet utilisateur devra se réenrôler à sa prochaine connexion."
               : "Il pourra se réenrôler depuis son profil."}
           </p>
+          <div className="space-y-1.5">
+            <Label htmlFor="mfa-reset-password">Votre mot de passe</Label>
+            <Input
+              id="mfa-reset-password"
+              type="password"
+              autoComplete="current-password"
+              value={mfaResetPassword}
+              onChange={(e) => setMfaResetPassword(e.target.value)}
+              disabled={mfaResetting}
+            />
+            {mfaReauthRequired && (
+              <p role="alert" className="text-sm text-destructive">
+                Reconnectez-vous pour confirmer cette action.
+              </p>
+            )}
+          </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setMfaResetTarget(null)} disabled={mfaResetting}>
+            <Button variant="outline" onClick={() => { setMfaResetTarget(null); setMfaResetPassword(""); setMfaReauthRequired(false); }} disabled={mfaResetting}>
               Annuler
             </Button>
             <Hint label="Confirmer la réinitialisation de la MFA">
@@ -535,12 +631,70 @@ export function AdminUsersTab() {
                 variant="destructive"
                 aria-label="Confirmer la réinitialisation de la MFA"
                 onClick={() => mfaResetTarget && resetMfa(mfaResetTarget)}
-                disabled={mfaResetting}
+                disabled={mfaResetting || mfaResetPassword.length === 0}
               >
                 <KeyRound className="h-4 w-4 mr-1.5" />
                 {mfaResetting ? "Réinitialisation…" : "Réinitialiser"}
               </Button>
             </Hint>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Panneau : code d'enrôlement MFA délivré par un administrateur */}
+      <Dialog open={codeTarget !== null} onOpenChange={(o) => { if (!o && !codeBusy) closeCodeDialog(); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Code d'enrôlement MFA de {codeTarget?.name}</DialogTitle>
+          </DialogHeader>
+          {issuedCode ? (
+            <div className="space-y-3">
+              <div className="flex items-center gap-2 rounded-md border bg-muted px-3 py-2 font-mono text-lg tracking-widest">
+                <span className="flex-1" data-testid="mfa-enroll-code">{issuedCode.code}</span>
+                <Hint label="Copier le code">
+                  <Button type="button" variant="ghost" size="icon" aria-label="Copier le code" onClick={copyIssuedCode}>
+                    <Copy className="h-4 w-4" />
+                  </Button>
+                </Hint>
+              </div>
+              <p role="status" className="text-sm text-muted-foreground">
+                Affiché une seule fois. Valable jusqu'au {new Date(issuedCode.expiresAt).toLocaleString("fr-FR")}, usage unique. Transmettez-le hors de l'application.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <Label htmlFor="mfa-code-password">Votre mot de passe</Label>
+              <Input
+                id="mfa-code-password"
+                type="password"
+                autoComplete="current-password"
+                value={codePassword}
+                onChange={(e) => setCodePassword(e.target.value)}
+                disabled={codeBusy}
+              />
+              {codeReauthRequired && (
+                <p role="alert" className="text-sm text-destructive">
+                  Reconnectez-vous pour confirmer cette action.
+                </p>
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={closeCodeDialog} disabled={codeBusy}>
+              {issuedCode ? "Fermer" : "Annuler"}
+            </Button>
+            {!issuedCode && (
+              <Hint label="Générer le code d'enrôlement" disabled={codeBusy || codePassword.length === 0}>
+                <Button
+                  aria-label="Générer le code d'enrôlement"
+                  onClick={() => codeTarget && generateEnrollCode(codeTarget)}
+                  disabled={codeBusy || codePassword.length === 0}
+                >
+                  <Ticket className="h-4 w-4 mr-1.5" />
+                  {codeBusy ? "Génération…" : "Générer"}
+                </Button>
+              </Hint>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

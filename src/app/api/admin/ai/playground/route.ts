@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { aiProviders } from "@/lib/db/schema";
+import { secretContext } from "@/lib/crypto-format";
 import { eq } from "drizzle-orm";
 import { decrypt } from "@/lib/crypto";
 import { createAnthropic } from "@ai-sdk/anthropic";
@@ -87,7 +88,7 @@ export async function POST(request: NextRequest) {
   let apiKey: string | undefined;
   if (provider.apiKeyEnc) {
     try {
-      apiKey = decrypt(provider.apiKeyEnc);
+      apiKey = decrypt(provider.apiKeyEnc, secretContext("ai_providers", "api_key_enc", provider.id));
     } catch {
       return NextResponse.json(
         { error: "Impossible de déchiffrer la clé API du fournisseur" },

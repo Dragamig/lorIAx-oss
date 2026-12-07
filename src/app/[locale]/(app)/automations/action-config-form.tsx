@@ -291,6 +291,17 @@ export function ActionConfigForm({
           {varField("to", "Destinataire")}
           {varField("subject", "Objet")}
           {varField("html", "Corps (HTML)", true)}
+          <label
+            className="flex items-center gap-2 text-xs text-neutral-500"
+            title="Accusé de réception : le destinataire issu d'un formulaire ou d'un webhook peut être extérieur à l'organisation."
+          >
+            <input
+              type="checkbox"
+              checked={config.allowExternalRecipient === true}
+              onChange={(e) => set("allowExternalRecipient", e.target.checked)}
+            />
+            Autoriser un destinataire externe
+          </label>
         </div>
       );
 

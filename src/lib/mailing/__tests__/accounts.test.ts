@@ -105,7 +105,8 @@ describe("upsertAccount", () => {
   it("upsertAccount inserts when none exists", async () => {
     const r = await upsertAccount("org1", "u1", base);
     expect(h.inserts[0]).toMatchObject({ organizationId: "org1", userId: "u1", passwordEnc: "enc:pw" });
-    expect(r.id).toBe("new");
+    expect(typeof h.inserts[0].id).toBe("string");
+    expect(r.id).toBe(h.inserts[0].id);
   });
 });
 

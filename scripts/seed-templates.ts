@@ -4,8 +4,9 @@
  */
 
 import { db } from "../src/lib/db";
-import { templates, users } from "../src/lib/db/schema";
+import { users } from "../src/lib/db/schema";
 import { eq } from "drizzle-orm";
+import { upsertSystemTemplate } from "../src/lib/templates/seed-system";
 
 const BASE_TEMPLATES = [
   {
@@ -1935,33 +1936,10 @@ async function seed() {
     process.exit(1);
   }
 
+  // Modèles système : sans organisation, visibles de toutes, lecture seule.
   for (const t of BASE_TEMPLATES) {
-    // Vérifier si le template existe déjà
-    const existing = await db
-      .select()
-      .from(templates)
-      .where(eq(templates.name, t.name))
-      .limit(1);
-
-    if (existing.length > 0) {
-      await db.update(templates)
-        .set({ description: t.description, icon: t.icon, content: t.content })
-        .where(eq(templates.name, t.name));
-      console.log(`  ↻ "${t.name}" mis à jour`);
-      continue;
-    }
-
-    await db.insert(templates).values({
-      name: t.name,
-      description: t.description,
-      icon: t.icon,
-      category: t.category,
-      content: t.content,
-      createdBy: admin.id,
-      isGlobal: true,
-    });
-
-    console.log(`  ✓ "${t.name}"`);
+    const result = await upsertSystemTemplate(t, admin.id);
+    console.log(result === "created" ? `  ✓ "${t.name}"` : `  ↻ "${t.name}" mis à jour`);
   }
 
   console.log("\nDone!");

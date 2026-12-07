@@ -13,6 +13,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { backgroundFetchInit } from "@/lib/auth/background-request";
 
 interface MyTask {
   id: string;
@@ -54,7 +55,7 @@ function statusToTranslationKey(status: MyTask["status"]): "open" | "inProgress"
   return status as "open" | "done" | "cancelled";
 }
 
-const fetcher = (url: string) => fetch(url).then((r) => r.json());
+const fetcher = (url: string) => fetch(url, backgroundFetchInit).then((r) => r.json());
 
 export default function TasksPage() {
   const t = useTranslations("tasks");

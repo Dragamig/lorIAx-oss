@@ -77,7 +77,7 @@ function EventInlineView({
       setCalendars(calRes);
       setShowEditDialog(true);
     }
-  }, [eventId, tipHandlers]);
+  }, [eventId]);
 
   // Save event updates
   const handleSave = useCallback(

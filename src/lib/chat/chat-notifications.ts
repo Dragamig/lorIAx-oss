@@ -4,6 +4,7 @@ import { chatChannelMembers } from "@/lib/db/schema-chat";
 import { eq, and, ne, sql } from "drizzle-orm";
 import { sendEmail } from "@/lib/email/send";
 import { chatDigestEmailHtml } from "@/lib/email/templates/chat-digest";
+import { canAccessChannel } from "./channel-access";
 import logger from "@/lib/logger";
 
 export async function notifyChannelMembers(opts: {
@@ -23,7 +24,9 @@ export async function notifyChannelMembers(opts: {
       )
     );
 
-  const offline = members.filter((m) => !opts.connectedUserIds.has(m.userId));
+  // Seuls les membres encore en droit d'accéder au canal sont notifiés (R9)
+  const entitled = await Promise.all(members.map((m) => canAccessChannel(m.userId, opts.channelId)));
+  const offline = members.filter((m, i) => entitled[i] && !opts.connectedUserIds.has(m.userId));
   if (offline.length === 0) return;
 
   await db.insert(notifications).values(
@@ -58,6 +61,7 @@ export async function sendChatDigests(): Promise<void> {
     try {
       const channelRows = await db.execute(sql`
         SELECT
+          c.id AS id,
           COALESCE(c.name, 'Message direct') AS name,
           COUNT(msg.id)::int AS unread_count,
           (SELECT content FROM chat_messages WHERE channel_id = c.id AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1) AS last_message,
@@ -71,19 +75,24 @@ export async function sendChatDigests(): Promise<void> {
         GROUP BY c.id, c.name
       `);
 
+      const rawRows = channelRows.rows as { id: string }[];
+      // Un ex-membre ne reçoit pas le résumé d'un canal auquel il n'a plus droit (R9)
+      const allowed = await Promise.all(rawRows.map((r) => canAccessChannel(userRow.id, r.id)));
       const channels = (
-        channelRows.rows as {
+        (channelRows.rows as {
           name: string;
           unread_count: number;
           last_message: string;
           last_author: string;
-        }[]
+        }[]).filter((_, i) => allowed[i])
       ).map((r) => ({
         name: r.name,
         unreadCount: r.unread_count,
         lastMessage: (r.last_message ?? "").slice(0, 200),
         lastAuthor: r.last_author ?? "Inconnu",
       }));
+
+      if (channels.length === 0) continue;
 
       await sendEmail({
         to: userRow.email,

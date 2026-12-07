@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { brandKits, organizationMembers } from "@/lib/db/schema-org";
 import { eq, and } from "drizzle-orm";
 import { requireOrgScoped, OrgScopeError } from "@/lib/auth/require-org-scoped";
-import { isGlobalAdmin } from "@/lib/auth/check-access";
+import { isOrgAdministrator } from "@/lib/auth/org-admin";
 import { brandKitSchema, EMPTY_BRAND_KIT, logoMediaId } from "@/lib/studio/brand-kit-schema";
 import { getMediaForAccess, resolveMediaAccess } from "@/lib/media/access";
 import { isOrgWideSpace } from "@/lib/media/org-wide";
@@ -35,7 +35,7 @@ export async function PUT(req: NextRequest) {
   try {
     const ctx = await requireOrgScoped({}, req);
 
-    if (!isGlobalAdmin(ctx.user)) {
+    if (!(await isOrgAdministrator(ctx.user, ctx.orgId))) {
       const [membership] = await db
         .select({ role: organizationMembers.role })
         .from(organizationMembers)

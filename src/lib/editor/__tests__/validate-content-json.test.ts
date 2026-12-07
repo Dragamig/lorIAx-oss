@@ -34,10 +34,35 @@ describe("validateContentJson", () => {
     expect(e.path).toBe("content.1.type");
   });
 
-  it("rejette databaseBlock avec message non pris en charge", () => {
-    const e = err(doc({ type: "databaseBlock" }));
+  it("rejette un bloc non pris en charge avec message", () => {
+    const e = err(doc({ type: "designBlock" }));
     expect(e.message).toContain("non pris en charge");
     expect(e.path).toBe("content.0.type");
+  });
+
+  describe("databaseBlock", () => {
+    const DB = "11111111-1111-4111-8111-111111111111";
+    const block = (attrs?: Record<string, unknown>) => ({ type: "databaseBlock", ...(attrs ? { attrs } : {}) });
+
+    it("accepte uuid + table ou kanban, viewMode par défaut table", () => {
+      const out = validateContentJson(doc(block({ databaseId: DB, viewMode: "kanban" }), block({ databaseId: DB }))) as any;
+      expect(out.content[0].attrs).toEqual({ databaseId: DB, viewMode: "kanban" });
+      expect(out.content[1].attrs).toEqual({ databaseId: DB, viewMode: "table" });
+    });
+
+    it("retire intent, readOnly, tri et filtre locaux", () => {
+      const out = validateContentJson(
+        doc(block({ databaseId: DB, intent: "x", readOnly: true, localSorts: "[]", localFilters: "[]", databaseName: "N" })),
+      ) as any;
+      expect(out.content[0].attrs).toEqual({ databaseId: DB, viewMode: "table", databaseName: "N" });
+    });
+
+    it("refuse databaseId absent, invalide, viewMode inconnu ou gallery", () => {
+      expect(err(doc(block())).path).toBe("content.0.attrs.databaseId");
+      expect(err(doc(block({ databaseId: "abc" }))).path).toBe("content.0.attrs.databaseId");
+      expect(err(doc(block({ databaseId: DB, viewMode: "gallery" }))).path).toBe("content.0.attrs.viewMode");
+      expect(err(doc(block({ databaseId: DB, viewMode: "zzz" }))).path).toBe("content.0.attrs.viewMode");
+    });
   });
 
   it("rejette une mark inconnue", () => {

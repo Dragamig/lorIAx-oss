@@ -202,17 +202,17 @@ describe("buildDocumentContext", () => {
 describe("buildMediaContext", () => {
   it("module library inactif : vide", async () => {
     h.moduleActive.mockResolvedValue(false);
-    expect(await buildMediaContext({ query: "quel préavis", user: USER, orgId: "o1" })).toBe("");
+    expect(await buildMediaContext({ query: "quel préavis", user: USER, orgId: "o1", locality: "cloud" })).toBe("");
     expect(h.media).not.toHaveBeenCalled();
   });
   it("orgId null : vide", async () => {
-    expect(await buildMediaContext({ query: "quel préavis", user: USER, orgId: null })).toBe("");
+    expect(await buildMediaContext({ query: "quel préavis", user: USER, orgId: null, locality: "cloud" })).toBe("");
     expect(h.moduleActive).not.toHaveBeenCalled();
   });
   it("module actif : délègue", async () => {
     h.moduleActive.mockResolvedValue(true);
     h.media.mockResolvedValue("<m/>");
-    expect(await buildMediaContext({ query: "quel préavis", user: USER, orgId: "o1" })).toBe("<m/>");
-    expect(h.media).toHaveBeenCalledWith(USER, "o1", "quel préavis");
+    expect(await buildMediaContext({ query: "quel préavis", user: USER, orgId: "o1", locality: "cloud" })).toBe("<m/>");
+    expect(h.media).toHaveBeenCalledWith(USER, "o1", "quel préavis", "cloud");
   });
 });

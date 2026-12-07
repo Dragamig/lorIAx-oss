@@ -21,6 +21,7 @@ import { getOrCreateRoomsCalendar } from "@/lib/meeting-rooms/calendar-link";
 import { getRequestOrgId } from "@/lib/org/get-request-org";
 import { getMeetingRoomForRequest } from "@/lib/meeting-rooms/scoped-room";
 import type { OpeningHours } from "@/types";
+import { safeErrorResponse } from "@/lib/api/safe-error";
 
 export async function GET(
   request: NextRequest,
@@ -75,9 +76,7 @@ export async function GET(
 
     return NextResponse.json(rows);
   } catch (err) {
-    console.error("[GET /api/meeting-rooms/[id]/bookings]", err);
-    const message = err instanceof Error ? err.message : "Erreur interne";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return safeErrorResponse(err, { context: "GET /api/meeting-rooms/[id]/bookings" });
   }
 }
 
@@ -215,8 +214,6 @@ export async function POST(
         { status: 409 }
       );
     }
-    console.error("[POST /api/meeting-rooms/[id]/bookings]", error);
-    const message = error instanceof Error ? error.message : "Erreur interne";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return safeErrorResponse(error, { context: "POST /api/meeting-rooms/[id]/bookings" });
   }
 }

@@ -4,6 +4,7 @@ import { documents } from "@/lib/db/schema";
 import { eq, inArray } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { checkDocumentEditAccess } from "@/lib/auth/check-access";
+import { validateParentInSpace } from "@/lib/documents/parent-guard";
 import { z } from "zod";
 
 const reorderSchema = z.object({
@@ -49,8 +50,25 @@ export async function PATCH(request: NextRequest) {
     }
 
     const spaceId = docs[0].spaceId;
-    const canEdit = await checkDocumentEditAccess(user, spaceId, docs[0].id);
-    if (!canEdit) return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
+
+    // Droit d'édition sur CHAQUE document : refus global dès le premier échec.
+    for (const d of docs) {
+      const canEdit = await checkDocumentEditAccess(user, spaceId, d.id);
+      if (!canEdit) return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
+    }
+
+    // Chaque parent cible doit être un dossier lisible du même espace.
+    const parentIds = new Set<string>();
+    for (const item of items) {
+      if (item.parentId === item.id) {
+        return NextResponse.json({ error: "Un document ne peut pas être son propre parent" }, { status: 400 });
+      }
+      if (item.parentId) parentIds.add(item.parentId);
+    }
+    for (const parentId of parentIds) {
+      const check = await validateParentInSpace(user, parentId, spaceId);
+      if (!check.ok) return NextResponse.json({ error: check.error }, { status: check.status });
+    }
   }
 
   for (const item of items) {

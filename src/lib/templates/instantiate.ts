@@ -4,12 +4,14 @@
  * `builtin_`, sinon table `templates`), en extrait le markdown et y substitue
  * les placeholders du contexte d'exécution ({{user.*}}, {{space.id}}, ...).
  *
- * Siloing : un template non-global ne peut être instancié que depuis son espace
- * (paramètre `spaceId`) — sinon il est traité comme introuvable (pas de leak).
+ * Siloing : le template doit appartenir à l'organisation de l'espace cible
+ * (`spaceId`, obligatoire pour un template DB) ; un template non-global ne
+ * s'instancie que depuis son espace. Sinon introuvable (pas de leak).
  */
 import { db } from "@/lib/db";
-import { templates } from "@/lib/db/schema";
+import { templates, spaces } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
+import { isTemplateInOrg } from "@/lib/templates/org-scope";
 import { getBuiltinTemplateById } from "@/lib/templates/builtin";
 import { interpolate, type InterpolationPayload } from "@/lib/automations/interpolate";
 
@@ -47,8 +49,19 @@ export async function instantiateTemplate(
     .limit(1);
   if (!tpl) throw new TemplateNotFoundError(templateId);
 
+  // Cloisonnement d'organisation (R5) : fail-closed sans espace ou sans org.
+  if (!opts.spaceId) throw new TemplateNotFoundError(templateId);
+  const [space] = await db
+    .select({ organizationId: spaces.organizationId })
+    .from(spaces)
+    .where(eq(spaces.id, opts.spaceId))
+    .limit(1);
+  if (!isTemplateInOrg(tpl, space?.organizationId ?? null)) {
+    throw new TemplateNotFoundError(templateId);
+  }
+
   // Siloing : un template d'espace ne s'instancie que depuis cet espace.
-  if (!tpl.isGlobal && opts.spaceId && tpl.spaceId !== opts.spaceId) {
+  if (!tpl.isGlobal && tpl.spaceId !== opts.spaceId) {
     throw new TemplateNotFoundError(templateId);
   }
 

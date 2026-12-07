@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import { systemSettings } from "@/lib/db/schema";
 import sharp from "sharp";
 import { guardSetupRoute } from "@/lib/setup/guards";
+import { rejectOversizedBody } from "@/lib/http/body-limit";
+import { scanUpload } from "@/lib/security/clamav";
 
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_SIZE = 2 * 1024 * 1024; // 2 Mo
@@ -37,6 +39,10 @@ export async function POST(request: NextRequest) {
   const blocked = await guardSetupRoute(request);
   if (blocked) return blocked;
 
+  const oversized = rejectOversizedBody(request, MAX_SIZE);
+
+  if (oversized) return oversized;
+
   const formData = await request.formData();
   const file = formData.get("file") as File | null;
   const type = formData.get("type") as string | null; // "logo" ou "favicon"
@@ -54,6 +60,8 @@ export async function POST(request: NextRequest) {
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());
+  const scan = await scanUpload(buffer, { userId: null, fileName: file.name, source: "setup-upload" });
+  if (!scan.ok) return NextResponse.json({ error: scan.error }, { status: scan.status });
 
   // Valider le type réel via magic bytes (pas la déclaration client)
   const detectedMime = detectMimeFromBuffer(buffer);

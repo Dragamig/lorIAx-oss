@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/get-user";
-import { hasGlobalRole } from "@/lib/auth/rbac";
+import { hasGlobalRole, INSTANCE_ADMIN_ONLY_MESSAGE } from "@/lib/auth/rbac";
 import { db } from "@/lib/db";
 import { systemSettings } from "@/lib/db/schema";
 import { inArray } from "drizzle-orm";
+import { readStoredSecret } from "@/lib/meet/livekit-config";
 import { livekitProbeUrl } from "@/lib/admin/livekit-probe-url";
 import { safeExternalFetch } from "@/lib/security/outbound-fetch";
 
@@ -57,8 +58,8 @@ async function timedFetch(url: string, init?: RequestInit) {
 
 export async function GET() {
   const user = await getSessionUser();
-  if (!user || !hasGlobalRole(user.globalRole, "admin")) {
-    return NextResponse.json({ error: "Non autorisé" }, { status: 403 });
+  if (!user || !hasGlobalRole(user.globalRole, "super_admin")) {
+    return NextResponse.json({ error: INSTANCE_ADMIN_ONLY_MESSAGE }, { status: 403 });
   }
 
   const rows = await db
@@ -93,8 +94,15 @@ export async function GET() {
 
   const probeLivekit = async (): Promise<ServiceResult> => {
     const url = (lk.livekitUrl as string) || process.env.LIVEKIT_URL || "";
-    const apiKey = (lk.livekitApiKey as string) || process.env.LIVEKIT_API_KEY || "";
-    const apiSecret = (lk.livekitApiSecret as string) || process.env.LIVEKIT_API_SECRET || "";
+    let apiKey: string;
+    let apiSecret: string;
+    try {
+      apiKey = readStoredSecret(lk.livekitApiKey as string, "livekitApiKey") || process.env.LIVEKIT_API_KEY || "";
+      apiSecret = readStoredSecret(lk.livekitApiSecret as string, "livekitApiSecret") || process.env.LIVEKIT_API_SECRET || "";
+    } catch {
+      // Secret illisible (clé de chiffrement) : la sonde ne doit pas faire échouer tout le contrôle.
+      return { status: "down" };
+    }
     if (!url || !apiKey || !apiSecret || isLocalUrl(url)) {
       return { status: "unconfigured" };
     }

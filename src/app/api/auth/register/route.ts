@@ -4,8 +4,8 @@ import { db } from "@/lib/db";
 import { users, spaces } from "@/lib/db/schema";
 import { organizationMembers } from "@/lib/db/schema-org";
 import { eq } from "drizzle-orm";
-import bcrypt from "bcryptjs";
-import slugify from "slugify";
+import { hashPassword, verifyPassword } from "@/lib/auth/password-hash";
+import { personalSpaceSlug } from "@/lib/spaces/personal-slug";
 import { initRepository } from "@/lib/git/repository";
 import { checkRateLimitAsync, RATE_LIMITS, getClientIpOrNull } from "@/lib/rate-limit";
 import { z } from "zod";
@@ -225,33 +225,49 @@ export async function POST(request: Request) {
       return demandeEnregistree();
     }
 
-    const passwordHash = await bcrypt.hash(password, 12);
+    const passwordHash = await hashPassword(password);
 
-    // Creer l'utilisateur
-    const [user] = await db
-      .insert(users)
-      .values({ name, email, passwordHash, emailVerifiedAt: null })
-      .returning();
+    // Utilisateur, appartenance à l'organisation et espace personnel : tout ou
+    // rien. Un échec de l'un ne laisse ni compte orphelin ni appartenance seule.
+    let user: { id: string };
+    try {
+    user = await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(users)
+        .values({ name, email, passwordHash, emailVerifiedAt: null })
+        .returning();
 
-    // Rattacher l'utilisateur à son organisation d'accueil (cloisonnement
-    // multi-tenant : sans cette ligne, il serait exclu d'une org isolée).
-    await db
-      .insert(organizationMembers)
-      .values({ organizationId: orgId, userId: user.id, role: "member" })
-      .onConflictDoNothing();
+      // Rattacher l'utilisateur à son organisation d'accueil (cloisonnement
+      // multi-tenant : sans cette ligne, il serait exclu d'une org isolée).
+      await tx
+        .insert(organizationMembers)
+        .values({ organizationId: orgId, userId: created.id, role: "member" })
+        .onConflictDoNothing();
 
-    // Creer l'espace personnel
-    const slug = slugify(name, { lower: true, strict: true });
+      await tx.insert(spaces).values({
+        name: `Espace de ${name}`,
+        slug: personalSpaceSlug(name, created.id),
+        type: "personal",
+        ownerUserId: created.id,
+        gitRepoPath: `personal/${created.id}`,
+        organizationId: orgId,
+      });
+
+      return created;
+    });
+    } catch (err: unknown) {
+      // Course sur l'adresse entre le contrôle et l'insertion : réponse
+      // uniforme, comme /register-org, plutôt qu'une 500.
+      const message = err instanceof Error ? err.message : "";
+      if (message.includes("unique") || message.includes("duplicate")) {
+        logger.warn("[register] Conflit d'unicité concurrent");
+        return demandeEnregistree();
+      }
+      throw err;
+    }
     const gitRepoPath = `personal/${user.id}`;
 
-    await db.insert(spaces).values({
-      name: `Espace de ${name}`,
-      slug: `personal-${slug}`,
-      type: "personal",
-      ownerUserId: user.id,
-      gitRepoPath,
-      organizationId: orgId,
-    });
+    // Effets externes après le commit.
 
     // Initialiser le repo git de l'espace
     await initRepository(gitRepoPath);

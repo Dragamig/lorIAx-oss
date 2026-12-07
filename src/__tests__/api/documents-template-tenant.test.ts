@@ -34,6 +34,7 @@ vi.mock("@/lib/git/repository", () => ({ commitFile: vi.fn() }));
 vi.mock("@/lib/activity", () => ({ logActivity: vi.fn() }));
 vi.mock("@/lib/onboarding/progress", () => ({ recordIfRealSpace: vi.fn(async () => {}) }));
 vi.mock("@/lib/editor/template-to-yjs", () => ({ templateContentToYjsState: vi.fn() }));
+vi.mock("@/lib/templates/org-scope", async () => await vi.importActual("@/lib/templates/org-scope"));
 vi.mock("@/lib/auth/rbac", () => ({ canViewByClassification: vi.fn(() => true) }));
 vi.mock("@/lib/auth/classification", () => ({ isClassificationAllowed: vi.fn(() => true) }));
 vi.mock("@/lib/logger", () => ({ default: { error: vi.fn(), info: vi.fn(), warn: vi.fn() } }));
@@ -52,9 +53,17 @@ const post = () =>
 describe("POST documents : modèle d'un autre tenant", () => {
   beforeEach(() => tmplRow.mockReset());
 
+  it("refuse (404) le modèle global d'une autre organisation", async () => {
+    tmplRow.mockResolvedValue([
+      { id: "tpl-autre-org", isGlobal: true, organizationId: "org-b", spaceId: null, content: { markdown: "SECRET" } },
+    ]);
+    const res = await post();
+    expect(res.status).toBe(404);
+  });
+
   it("refuse (404) un modèle rattaché à un espace inaccessible", async () => {
     tmplRow.mockResolvedValue([
-      { id: "tpl-autre-org", isGlobal: false, spaceId: "s-autre-org", content: { markdown: "SECRET" } },
+      { id: "tpl-autre-org", isGlobal: false, organizationId: "org1", spaceId: "s-autre-org", content: { markdown: "SECRET" } },
     ]);
     const res = await post();
     expect(res.status).toBe(404);

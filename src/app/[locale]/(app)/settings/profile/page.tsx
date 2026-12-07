@@ -4,6 +4,7 @@
 
 import { BadgesPanel } from "@/components/onboarding/badges-panel";
 import { SecuritySection } from "@/components/auth/mfa/security-section";
+import { SessionsSection } from "@/components/auth/sessions-section";
 import { getSessionUser } from "@/lib/auth/get-user";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +21,7 @@ export default async function ProfilePage() {
       </header>
       <BadgesPanel />
       <SecuritySection email={user?.email ?? ""} />
+      <SessionsSection />
     </div>
   );
 }

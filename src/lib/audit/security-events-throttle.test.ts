@@ -14,6 +14,8 @@ import {
   SECURITY_EVENT_MAX_PER_WINDOW,
   SECURITY_EVENT_GLOBAL_MAX_PER_WINDOW,
   SECURITY_EVENT_MAX_KEYS,
+  SECURITY_EVENT_PREFIX_MAX_PER_WINDOW,
+  addressPrefix,
   __resetSecurityEventThrottleForTests,
 } from "@/lib/audit/security-events";
 
@@ -54,7 +56,7 @@ describe("plafond du journal de sécurité", () => {
 
   it("plafond global par type : des adresses qui tournent n'inondent pas le journal", () => {
     for (let i = 0; i < SECURITY_EVENT_GLOBAL_MAX_PER_WINDOW * 3; i++) {
-      auditSecurity("login_failed", { result: "failure", request: req(`2001:db8::${i.toString(16)}`) });
+      auditSecurity("login_failed", { result: "failure", request: req(`2001:db8:${i.toString(16)}::1`) });
     }
     expect(auditLog).toHaveBeenCalledTimes(SECURITY_EVENT_GLOBAL_MAX_PER_WINDOW);
   });
@@ -83,5 +85,37 @@ describe("plafond du journal de sécurité", () => {
     auditLog.mockClear();
     auditSecurity("mfa_failed", { result: "failure", userId: "frais" });
     expect(auditLog).toHaveBeenCalledTimes(1);
+  });
+
+  it("éviction LRU : la table reste bornée et le compteur d'une clé active survit à la saturation", () => {
+    auditSecurity("mfa_failed", { result: "failure", userId: "actif" });
+    for (let i = 0; i < SECURITY_EVENT_MAX_PER_WINDOW; i++) auditSecurity("mfa_failed", { result: "failure", userId: "actif" });
+    for (let i = 0; i < SECURITY_EVENT_MAX_KEYS * 2; i++) {
+      auditSecurity("mfa_failed", { result: "failure", userId: `autre${i}` });
+      if (i % 100 === 0) auditSecurity("mfa_failed", { result: "failure", userId: "actif" });
+    }
+    auditLog.mockClear();
+    auditSecurity("mfa_failed", { result: "failure", userId: "actif" });
+    expect(auditLog).not.toHaveBeenCalled();
+  });
+
+  it("plafond par préfixe /24 : la rotation d'adresses d'un même bloc est bornée", () => {
+    for (let i = 1; i <= 250; i++) auditSecurity("login_failed", { result: "failure", request: req(`203.0.113.${i}`) });
+    expect(auditLog).toHaveBeenCalledTimes(SECURITY_EVENT_PREFIX_MAX_PER_WINDOW);
+    auditSecurity("login_failed", { result: "failure", request: req("198.51.100.1") });
+    expect(auditLog).toHaveBeenCalledTimes(SECURITY_EVENT_PREFIX_MAX_PER_WINDOW + 1);
+  });
+
+  it("plafond par préfixe /64 en IPv6", () => {
+    for (let i = 1; i <= 120; i++) auditSecurity("login_failed", { result: "failure", request: req(`2001:db8:1:2::${i.toString(16)}`) });
+    expect(auditLog).toHaveBeenCalledTimes(SECURITY_EVENT_PREFIX_MAX_PER_WINDOW);
+  });
+
+  it("addressPrefix agrège en /24 et /64 et rejette le reste", () => {
+    expect(addressPrefix("203.0.113.77")).toBe("203.0.113.0/24");
+    expect(addressPrefix("2001:db8:1:2:aaaa:bbbb:cccc:dddd")).toBe(addressPrefix("2001:db8:1:2::1"));
+    expect(addressPrefix("2001:db8:1:3::1")).not.toBe(addressPrefix("2001:db8:1:2::1"));
+    expect(addressPrefix("n'importe quoi")).toBeNull();
+    expect(addressPrefix(undefined)).toBeNull();
   });
 });

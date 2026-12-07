@@ -1,4 +1,5 @@
 import { encrypt, decrypt } from "@/lib/crypto";
+import { secretContext } from "@/lib/crypto-format";
 import { MASKED_SECRET } from "@/lib/settings/secrets";
 import type { MailAccountRow } from "@/lib/db/schema-mailing";
 
@@ -22,13 +23,14 @@ export function toClientAccount(row: MailAccountRow): ClientMailAccount {
 export function resolvePasswordForWrite(
   incoming: string | null | undefined,
   existingEnc: string | null,
+  rowId: string,
 ): string | null {
   const value = typeof incoming === "string" ? incoming : "";
   if (value.trim() === "" || value === MASKED_SECRET) return existingEnc ?? null;
-  return encrypt(value);
+  return encrypt(value, secretContext("mail_accounts", "password_enc", rowId));
 }
 
 export function decryptAccountPassword(row: MailAccountRow): string {
   if (!row.passwordEnc) throw new Error("Aucun mot de passe enregistré pour ce compte mail");
-  return decrypt(row.passwordEnc);
+  return decrypt(row.passwordEnc, secretContext("mail_accounts", "password_enc", row.id));
 }

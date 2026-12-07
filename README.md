@@ -8,6 +8,8 @@ Plateforme de gestion de connaissances collaborative et auto-hébergée, avec IA
 
 Créé par Studio Dragamig avec l'aide de Claude d'Anthropic
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Dragamig/lorIAx-oss/badge)](https://scorecard.dev/viewer/?uri=github.com/Dragamig/lorIAx-oss)
+
 [Lancement rapide](#lancement-rapide) • [Aperçu](#aperçu) • [Fonctionnalités](#fonctionnalités) • [Architecture](#architecture) • [Configuration](#configuration) • [Déploiement](#déploiement) • [Contribuer](#contribuer) • [Licence](#licence)
 
 </div>
@@ -18,7 +20,7 @@ LorIAx réunit un éditeur de documents riche, la collaboration en temps réel, 
 
 > **Pour qui ?** Les organismes multi-services qui veulent garder leurs données chez eux : collectivités, associations, PME structurées.
 
-**Version** : lorIAx-oss 2.2.0, basée sur LorIAx 1.239.x, sous licence FSL-1.1-MIT. Tous les modules sont actifs, sans quota ni clé de licence. Seul le studio vidéo n'est pas inclus. Les versions 1.21.0 et 1.21.1 restent sous licence MIT : le tag [`v1.21.1`](https://github.com/Dragamig/lorIAx-oss/tree/v1.21.1) donne la dernière version MIT.
+**Version** : lorIAx-oss 2.3.0, basée sur LorIAx 1.243.x, sous licence FSL-1.1-MIT. Tous les modules sont actifs, sans quota ni clé de licence. Seul le studio vidéo n'est pas inclus. Les versions 1.21.0 et 1.21.1 restent sous licence MIT : le tag [`v1.21.1`](https://github.com/Dragamig/lorIAx-oss/tree/v1.21.1) donne la dernière version MIT.
 
 ## Lancement rapide
 

@@ -563,7 +563,7 @@ export function DatabaseTable({
 
       {/* Kanban view */}
       {viewMode === "kanban" && (
-        <KanbanView columns={allColumns} rows={filteredRows} />
+        <KanbanView columns={allColumns} rows={filteredRows} viewConfig={data.kanbanViewConfig} />
       )}
 
       {/* Gallery view */}

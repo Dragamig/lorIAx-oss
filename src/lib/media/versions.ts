@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { scanUpload } from "@/lib/security/clamav";
 import { and, asc, count, desc, eq, getTableColumns, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
@@ -39,7 +40,7 @@ export type ReplaceResult =
   | { ok: true; media: Media; version: MediaVersion; quota: QuotaVerdict; usages: number }
   | {
       ok: false;
-      status: 400 | 403 | 404 | 409 | 413 | 415 | 507 | 500;
+      status: 400 | 403 | 422 | 503 | 404 | 409 | 413 | 415 | 507 | 500;
       error: string;
       quota?: QuotaVerdict;
     };
@@ -111,6 +112,10 @@ export async function replaceMediaFile(input: ReplaceInput): Promise<ReplaceResu
   if (row.currentVersion !== expectedVersion) return fail(409, "Version périmée");
   const precheck = await checkUploadQuota(orgId, file.size);
   if (!precheck.allowed) return fail(507, "Quota de stockage atteint", precheck);
+
+  // 2 bis. Antivirus optionnel (clamd) : sans effet si CLAMD_HOST est absent
+  const scan = await scanUpload(buffer, { userId: user.id, fileName: file.name, source: "replace-media" });
+  if (!scan.ok) return fail(scan.status, scan.error);
 
   // 3. Préparation (validation, type, miniature, empreinte)
   // Même profil qu'à l'ingestion : vidéo et audio ont leurs propres limites et formats.

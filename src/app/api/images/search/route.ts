@@ -4,6 +4,7 @@ import { imageProviders } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { requireOrgScoped, OrgScopeError } from "@/lib/auth/require-org-scoped";
 import { decrypt } from "@/lib/crypto";
+import { secretContext } from "@/lib/crypto-format";
 import {
   searchPexels,
   searchPixabay,
@@ -65,7 +66,7 @@ export async function GET(req: NextRequest) {
   }
 
   const apiKey = row.apiKeyEnc
-    ? decrypt(row.apiKeyEnc)
+    ? decrypt(row.apiKeyEnc, secretContext("image_providers", "api_key_enc", row.id))
     : row.providerType === "unsplash"
       ? (process.env.UNSPLASH_ACCESS_KEY ?? "")
       : "";

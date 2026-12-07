@@ -15,7 +15,7 @@ import type { ZipInspection } from "@/lib/media/zip-extract/inspect-zip"
 import { ZipLimitError, mimeForName, readZipEntry } from "@/lib/media/zip-extract/read-entry"
 
 export type UploadStatus = "queued" | "hashing" | "uploading" | "paused" | "done" | "duplicate" | "error" | "cancelled"
-export type UploadErrorKind = "format" | "too_large" | "network" | "quota" | "forbidden" | "server" | "interrupted"
+export type UploadErrorKind = "format" | "too_large" | "network" | "quota" | "forbidden" | "server" | "interrupted" | "rate_limited"
 
 export const DUPLICATE_BATCH = 20
 /** Au-delà, le fichier n'est pas haché (mémoire) : pas de test de doublon, envoi direct. */
@@ -62,7 +62,7 @@ export type ZipPlan = Extract<ZipInspection, { ok: true }>
 
 export type UploadTarget = { spaceId: string | null; folderId: string | null; tags: string[] }
 
-export type SendResult = { status: number; body: Record<string, unknown> }
+export type SendResult = { status: number; body: Record<string, unknown>; /** Secondes demandées par `Retry-After` (429). */ retryAfter?: number }
 export type SendFn = (
   file: File,
   target: UploadTarget,
@@ -80,6 +80,8 @@ export type UploadQueueOptions = {
   discardLarge?: (file: File) => Promise<void>
   concurrency?: number
   send?: SendFn
+  /** Attente interrompable avant une reprise après 429 ; injectable pour les tests. */
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>
   hash?: (file: File) => Promise<string>
   fetchDuplicates?: (checksums: string[]) => Promise<Record<string, DuplicateInfo>>
   /** Ouverture du zip source (annuaire seul) ; injectable pour les tests. */
@@ -137,7 +139,8 @@ export const sendWithXhr: SendFn = (file, target, onProgress, signal) =>
       } catch {
         /* corps non JSON */
       }
-      resolve({ status: xhr.status, body })
+      const ra = Number(xhr.getResponseHeader("Retry-After"))
+      resolve({ status: xhr.status, body, retryAfter: Number.isFinite(ra) && ra > 0 ? ra : undefined })
     }
     xhr.onerror = () => reject(new Error("network"))
     xhr.onabort = () => reject(new DOMException("aborted", "AbortError"))
@@ -213,9 +216,24 @@ const LARGE_ERRORS: Record<string, UploadErrorKind> = {
   network: "interrupted",
 }
 
+/** Reprises après 429 : nombre d'essais supplémentaires et attente maximale par essai. */
+const RATE_LIMIT_RETRIES = 5
+const RATE_LIMIT_MAX_WAIT_S = 60
+
+const defaultSleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (signal.aborted) return resolve()
+    const timer = setTimeout(resolve, ms)
+    signal.addEventListener("abort", () => {
+      clearTimeout(timer)
+      resolve()
+    })
+  })
+
 export function createUploadQueue(opts: UploadQueueOptions = {}): UploadQueue {
   const concurrency = opts.concurrency ?? 3
   const send = opts.send ?? sendWithXhr
+  const sleep = opts.sleep ?? defaultSleep
   const hash = opts.hash ?? sha256Hex
   const fetchDuplicates = opts.fetchDuplicates ?? defaultFetchDuplicates
   const largeDeps = { userId: opts.userId }
@@ -305,17 +323,20 @@ export function createUploadQueue(opts: UploadQueueOptions = {}): UploadQueue {
       await runLarge(e, controller)
       return
     }
+    const onProgress = (r: number) => {
+      if (e.item.status !== "uploading") return
+      e.item = { ...e.item, progress: r }
+      notify()
+    }
     try {
-      const res = await send(
-        e.file,
-        e.target,
-        (r) => {
-          if (e.item.status !== "uploading") return
-          e.item = { ...e.item, progress: r }
-          notify()
-        },
-        controller.signal,
-      )
+      let res = await send(e.file, e.target, onProgress, controller.signal)
+      // 429 : reprise différée selon Retry-After, nombre d'essais borné.
+      for (let n = 0; res.status === 429 && n < RATE_LIMIT_RETRIES; n++) {
+        const waitS = Math.min(res.retryAfter ?? 2 ** (n + 1), RATE_LIMIT_MAX_WAIT_S)
+        await sleep(waitS * 1000, controller.signal)
+        if (controller.signal.aborted || (e.item.status as UploadStatus) === "cancelled") return
+        res = await send(e.file, e.target, onProgress, controller.signal)
+      }
       if (e.item.status === "cancelled") return
       if (res.status >= 200 && res.status < 300) {
         e.item = { ...e.item, status: "done", progress: 1, mediaId: String(res.body.id ?? "") }
@@ -325,6 +346,7 @@ export function createUploadQueue(opts: UploadQueueOptions = {}): UploadQueue {
       } else if (res.status === 413) fail(e, "too_large", { limitMb: limitMbOf(e) })
       else if (res.status === 415 || res.status === 400) fail(e, "format", { ext: extensionOf(e.item.name) || undefined })
       else if (res.status === 403) fail(e, "forbidden")
+      else if (res.status === 429) fail(e, "rate_limited")
       else fail(e, "server")
     } catch (err) {
       if (e.item.status === "cancelled") return
@@ -608,7 +630,7 @@ export function createUploadQueue(opts: UploadQueueOptions = {}): UploadQueue {
     g.budget = { total: 0 }
     const order: number[] = []
     for (const k of kidsOf(g)) {
-      if (k.item.status !== "error" || !["network", "interrupted", "server", "quota"].includes(k.item.error?.kind ?? "")) continue
+      if (k.item.status !== "error" || !["network", "interrupted", "server", "quota", "rate_limited"].includes(k.item.error?.kind ?? "")) continue
       if (k.placeholder && k.zipIndex !== undefined) {
         order.push(k.zipIndex)
         entries.splice(entries.indexOf(k), 1)

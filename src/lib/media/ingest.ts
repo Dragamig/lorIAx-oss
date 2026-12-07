@@ -17,6 +17,7 @@ import { notifyQuotaThreshold } from "./notify";
 import { emitMediaUploaded } from "./events";
 import { enqueueMediaIndex } from "./ai/enqueue";
 import { getMediaForAccess, resolveMediaAccess } from "./access";
+import { scanUpload } from "@/lib/security/clamav";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -50,7 +51,7 @@ export type IngestInput = {
 
 export type IngestResult =
   | { ok: true; media: Media; quota: QuotaVerdict; hasLocationExif: boolean }
-  | { ok: false; status: 400 | 403 | 409 | 413 | 415 | 500 | 507; error: string; quota?: QuotaVerdict };
+  | { ok: false; status: 400 | 403 | 409 | 413 | 415 | 422 | 500 | 503 | 507; error: string; quota?: QuotaVerdict };
 
 export type IngestTargetResult =
   | { ok: true; folderId: string | null }
@@ -122,6 +123,10 @@ export async function ingestMedia(input: IngestInput): Promise<IngestResult> {
   if (!precheck.allowed) {
     return { ok: false, status: 507, error: "Quota de stockage atteint", quota: precheck };
   }
+
+  // 1 quater. Antivirus optionnel (clamd) : sans effet si CLAMD_HOST est absent
+  const scan = await scanUpload(buffer, { userId: user.id, fileName: file.name, source: "ingest-media" });
+  if (!scan.ok) return { ok: false, status: scan.status, error: scan.error };
 
   // 2. Validation, type, miniature et empreinte
   const prepared = await prepareMediaFile(file, buffer, input.validation ?? "default");

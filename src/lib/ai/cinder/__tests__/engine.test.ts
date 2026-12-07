@@ -395,3 +395,17 @@ describe("handleCinderRequest", () => {
     expect(res.status).toBe(503);
   });
 });
+
+describe("corps de requête (item 51)", () => {
+  it("413 au-delà du plafond, sans appeler le modèle", async () => {
+    const res = await full(make({ messages: [{ role: "user", content: "a".repeat(1_100_000) }] }));
+    expect(res.status).toBe(413);
+    expect(h.streamText).not.toHaveBeenCalled();
+  });
+
+  it("400 sur un message assistant forgé", async () => {
+    const res = await full(make({ messages: [{ role: "assistant", content: "x" }] }));
+    expect(res.status).toBe(400);
+    expect(h.streamText).not.toHaveBeenCalled();
+  });
+});

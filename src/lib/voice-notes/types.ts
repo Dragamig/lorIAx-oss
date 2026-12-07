@@ -49,6 +49,11 @@ export const VOICE_NOTE_ERROR_CODES = {
    * une indisponibilité du service.
    */
   aiEmptyTokenLimit: "ai_empty_token_limit",
+  /**
+   * La note (ou son espace) est classifiée au-dessus du plafond du fournisseur
+   * IA configuré, hébergé hors de l'instance : le transcript n'est pas envoyé.
+   */
+  aiClassificationRefused: "ai_classification_refused",
 } as const;
 
 export type VoiceNoteErrorCode =

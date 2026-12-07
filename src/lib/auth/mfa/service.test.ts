@@ -58,6 +58,7 @@ import {
   generateBackupCodes,
   removeFactor,
   completeTotpEnrollment,
+  backupCodeHashes,
 } from "./service";
 import { mfaEnrollmentRequired } from "./policy";
 
@@ -71,7 +72,7 @@ const factor = { current: { id: "f1", userId: "u1", type: "totp", secretEncrypte
 beforeEach(() => {
   st.inserts = [];
   st.deletes = [];
-  factor.current = { id: "f1", userId: "u1", type: "totp", secretEncrypted: encryptTotpSecret(secret), lastUsedStep: null };
+  factor.current = { id: "f1", userId: "u1", type: "totp", secretEncrypted: encryptTotpSecret(secret, "f1"), lastUsedStep: null };
   st.rowsFor = (t) => (t === mfaFactors ? [factor.current] : []);
   st.updateFor = (t, v) => {
     if (t === mfaFactors && typeof v.lastUsedStep === "number") {
@@ -199,17 +200,43 @@ describe("obligation admin et retrait", () => {
 describe("enrôlement TOTP", () => {
   it("refuse un code faux et n'active pas le facteur", async () => {
     st.rowsFor = (t) =>
-      t === mfaFactors ? [{ id: "f1", userId: "u1", type: "totp", secretEncrypted: encryptTotpSecret(secret), verifiedAt: null }] : [];
+      t === mfaFactors ? [{ id: "f1", userId: "u1", type: "totp", secretEncrypted: encryptTotpSecret(secret, "f1"), verifiedAt: null }] : [];
     const r = await completeTotpEnrollment("u1", "f1", "000000");
     expect(r.ok).toBe(false);
   });
 
   it("active le facteur et livre 10 codes à la première activation", async () => {
     st.rowsFor = (t) =>
-      t === mfaFactors ? [{ id: "f1", userId: "u1", type: "totp", secretEncrypted: encryptTotpSecret(secret), verifiedAt: null }] : [];
+      t === mfaFactors ? [{ id: "f1", userId: "u1", type: "totp", secretEncrypted: encryptTotpSecret(secret, "f1"), verifiedAt: null }] : [];
     st.updateFor = () => [{ id: "f1" }];
     const r = await completeTotpEnrollment("u1", "f1", now());
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.backupCodes).toHaveLength(10);
+  });
+});
+
+describe("I4 : codes de secours et rotation de ENCRYPTION_KEY", () => {
+  const OLD = Buffer.alloc(32, 9).toString("base64");
+  const NEW = Buffer.alloc(32, 5).toString("base64");
+
+  it("la vérification essaie la clé courante puis les clés précédentes", () => {
+    process.env.ENCRYPTION_KEY = OLD;
+    const [underOld] = backupCodeHashes("abcdefgh");
+    process.env.ENCRYPTION_KEY = NEW;
+    process.env.ENCRYPTION_KEYS_PREVIOUS = OLD;
+    const hashes = backupCodeHashes("abcdefgh");
+    expect(hashes).toHaveLength(2);
+    expect(hashes[0]).not.toBe(underOld);
+    expect(hashes[1]).toBe(underOld);
+    delete process.env.ENCRYPTION_KEYS_PREVIOUS;
+    process.env.ENCRYPTION_KEY = OLD;
+  });
+
+  it("une clé absente lève une erreur, jamais de clé HMAC vide", async () => {
+    const saved = process.env.ENCRYPTION_KEY;
+    delete process.env.ENCRYPTION_KEY;
+    expect(() => backupCodeHashes("abcdefgh")).toThrow(/ENCRYPTION_KEY/);
+    await expect(generateBackupCodes("u1")).rejects.toThrow(/ENCRYPTION_KEY/);
+    process.env.ENCRYPTION_KEY = saved;
   });
 });

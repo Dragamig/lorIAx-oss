@@ -1,3 +1,4 @@
+import { isEncrypted, settingSecretContext } from "@/lib/crypto-format";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { systemSettings } from "@/lib/db/schema";
@@ -134,6 +135,7 @@ export async function PUT(request: NextRequest) {
     email: ["smtpPassword", "resendApiKey"],
     smtp: ["smtpPassword"],
     backup_s3: ["s3BackupSecretKey"],
+    livekit: ["livekitApiKey", "livekitApiSecret"],
   };
 
   // Valeurs déjà stockées : base de la fusion (une clé absente du corps reçu
@@ -203,8 +205,8 @@ export async function PUT(request: NextRequest) {
         const fieldValue = merged[field];
         if (typeof fieldValue === "string" && fieldValue.length > 0) {
           // Ne pas re-chiffrer si déjà chiffré (format iv:tag:cipher)
-          if (!/^[0-9a-f]{32}:[0-9a-f]{32}:/.test(fieldValue)) {
-            merged[field] = encrypt(fieldValue);
+          if (!isEncrypted(fieldValue)) {
+            merged[field] = encrypt(fieldValue, settingSecretContext(key, field));
           }
         }
       }

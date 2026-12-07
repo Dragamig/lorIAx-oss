@@ -1,31 +1,44 @@
 import { db } from "@/lib/db";
 import { users, spaces } from "@/lib/db/schema";
 import { organizationMembers } from "@/lib/db/schema-org";
-import { eq, or } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import slugify from "slugify";
 import { initRepository } from "@/lib/git/repository";
 import type { LdapUser } from "./ldap";
 import { ensurePersonalCalendar } from "@/lib/calendar/auto-provision";
 import { getDefaultOrgId } from "@/lib/org/get-org-id";
 
+/** Rattachement automatique refusé : le compte local existe déjà avec ses propres identifiants. */
+export class LdapLinkRefusedError extends Error {
+  constructor() {
+    super("Rattachement LDAP refusé : compte local existant non lié à cet annuaire");
+    this.name = "LdapLinkRefusedError";
+  }
+}
+
 /**
  * Synchronize an LDAP user with the local database.
- * - If found by ldapDn or email: update name + ldapDn
+ * - If found by ldapDn: update name. By email: only a passwordless, unlinked account is linked (V6.8.1)
  * - If not found: create user + personal space
  * Returns the local user record.
  */
 export async function syncLdapUser(ldapUser: LdapUser) {
   // Try to find existing user by ldapDn or email
-  const [existing] = await db
-    .select()
-    .from(users)
-    .where(
-      or(
-        eq(users.ldapDn, ldapUser.dn),
-        eq(users.email, ldapUser.email.toLowerCase())
-      )
-    )
-    .limit(1);
+  // Liaison par ldapDn d'abord ; le rattachement par e-mail n'est qu'une première liaison (V6.8.1).
+  const email = ldapUser.email.toLowerCase().trim();
+  const [byDn] = await db.select().from(users).where(eq(users.ldapDn, ldapUser.dn)).limit(1);
+  let existing = byDn;
+  if (!existing) {
+    const [byEmail] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    if (byEmail) {
+      // Un compte local doté d'un mot de passe, ou déjà lié à un autre DN, ne se rattache jamais
+      // automatiquement : un annuaire laxiste permettrait la prise de contrôle du compte.
+      if (byEmail.passwordHash || byEmail.ldapDn) {
+        throw new LdapLinkRefusedError();
+      }
+      existing = byEmail;
+    }
+  }
 
   if (existing) {
     // Update ldapDn and name if changed
@@ -58,7 +71,6 @@ export async function syncLdapUser(ldapUser: LdapUser) {
   }
 
   // Create new user (no password — LDAP-only)
-  const email = ldapUser.email.toLowerCase().trim();
 
   const [newUser] = await db
     .insert(users)

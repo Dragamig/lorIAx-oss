@@ -74,7 +74,7 @@ beforeEach(() => {
 describe("/api/ai/chat : médias", () => {
   it("injecte le contexte média, sous l'identité de la session et l'organisation de la requête", async () => {
     await POST(req());
-    expect(h.media).toHaveBeenCalledWith(USER, "org-1", "quel préavis de résiliation ?");
+    expect(h.media).toHaveBeenCalledWith(USER, "org-1", "quel préavis de résiliation ?", "cloud");
     expect(h.streamText.mock.calls[0][0].system).toContain("<media_context>extrait</media_context>");
   });
 

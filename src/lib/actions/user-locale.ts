@@ -1,5 +1,6 @@
 "use server";
 
+import { cookieSecure } from "@/lib/auth/cookies";
 import { cookies } from "next/headers";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
@@ -25,6 +26,8 @@ export async function setUserLocale(locale: string): Promise<void> {
     path: "/",
     maxAge: COOKIE_MAX_AGE,
     sameSite: "lax",
+    // Pas de préfixe __Host- : next-intl lit le cookie sous le nom exact NEXT_LOCALE.
+    secure: cookieSecure(),
     httpOnly: false, // lisible côté client si besoin
   });
 

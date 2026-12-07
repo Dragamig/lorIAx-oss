@@ -4,6 +4,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@/lib/collab/auth-ws", () => ({
   verifyWsToken: vi.fn(),
 }));
+vi.mock("@/lib/realtime/ws-revalidate", () => ({
+  revalidateIdentity: vi.fn(async () => null),
+  createPassCache: () => async () => null,
+  revalidateIntervalMs: () => 0,
+}));
 vi.mock("@/lib/db", () => ({
   db: {
     select: vi.fn().mockReturnThis(),

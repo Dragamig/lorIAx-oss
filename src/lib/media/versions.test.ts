@@ -16,9 +16,11 @@ const h = vi.hoisted(() => ({
   logActivity: vi.fn(),
   notify: vi.fn(),
   txCount: { n: 0 },
+  scan: vi.fn(),
 }));
 
 vi.mock("@/lib/storage/s3", () => ({ uploadFile: h.uploadFile, copyFile: h.copyFile }));
+vi.mock("@/lib/security/clamav", () => ({ scanUpload: h.scan }));
 vi.mock("./access", () => ({ resolveMediaAccess: h.resolveMediaAccess }));
 vi.mock("./prepare-file", () => ({ prepareMediaFile: h.prepareMediaFile }));
 vi.mock("./quota", () => ({ checkUploadQuota: h.checkUploadQuota }));
@@ -148,6 +150,7 @@ beforeEach(() => {
   h.txCount.n = 0;
   h.deleteTarget.n = null;
   h.copyFile.mockResolvedValue(undefined);
+  h.scan.mockReset().mockResolvedValue({ ok: true });
   h.chain.p = Promise.resolve();
   h.resolveMediaAccess.mockResolvedValue({ allowed: true });
   h.prepareMediaFile.mockResolvedValue({
@@ -166,6 +169,14 @@ beforeEach(() => {
 });
 
 describe("replaceMediaFile", () => {
+  it("antivirus : fichier refusé par clamd, rien n'est envoyé (relecture thème 1, constat A2)", async () => {
+    h.scan.mockResolvedValue({ ok: false, status: 422, error: "Fichier refusé : contenu malveillant détecté" });
+    const r = await replaceMediaFile(input());
+    expect(r).toMatchObject({ ok: false, status: 422 });
+    expect(h.scan).toHaveBeenCalledWith(expect.any(Buffer), expect.objectContaining({ userId: "u1", source: "replace-media" }));
+    expect(h.uploadFile).not.toHaveBeenCalled();
+  });
+
   it("succès : version +1, nouvelle clé, colonnes de media à jour, updatedAt avancé, usages rendus", async () => {
     const r = await replaceMediaFile(input());
     expect(r.ok).toBe(true);

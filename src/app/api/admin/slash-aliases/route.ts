@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { systemSettings } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
-import { hasGlobalRole } from "@/lib/auth/rbac";
+import { hasGlobalRole, INSTANCE_ADMIN_ONLY_MESSAGE } from "@/lib/auth/rbac";
 import { parseJson } from "@/lib/api/parse-json";
 import { z } from "zod";
 
@@ -27,8 +27,8 @@ export async function GET() {
 
 export async function PUT(req: NextRequest) {
   const user = await getSessionUser();
-  if (!user || !hasGlobalRole(user.globalRole, "admin"))
-    return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
+  if (!user || !hasGlobalRole(user.globalRole, "super_admin"))
+    return NextResponse.json({ error: INSTANCE_ADMIN_ONLY_MESSAGE }, { status: 403 });
 
   const parsed = await parseJson(req, aliasesSchema);
   if (!parsed.ok) return parsed.response;

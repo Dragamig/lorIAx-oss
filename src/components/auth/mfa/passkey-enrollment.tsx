@@ -48,6 +48,7 @@ export function PasskeyEnrollment({ email, hasLocalPassword = true, onDone, onCa
   const [step, setStep] = useState<Step>("password");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
+  const [emailCode, setEmailCode] = useState("");
   const [options, setOptions] = useState<unknown>(null);
   const [codes, setCodes] = useState<string[]>([]);
   const [ack, setAck] = useState(false);
@@ -82,6 +83,7 @@ export function PasskeyEnrollment({ email, hasLocalPassword = true, onDone, onCa
       }
       if (!res.ok) throw new Error("options");
       setOptions(data);
+      if (data.emailProofRequired && data.emailProofSent === false) toast.error(t("emailCodeNotSent"));
       setPassword("");
       setStep("name");
     } catch {
@@ -91,8 +93,11 @@ export function PasskeyEnrollment({ email, hasLocalPassword = true, onDone, onCa
     }
   }
 
+  const proofRequired = !!(options as { emailProofRequired?: boolean } | null)?.emailProofRequired;
+  const proofMissing = proofRequired && emailCode.length < 6;
+
   async function register() {
-    if (!options || busy) return;
+    if (!options || busy || proofMissing) return;
     setBusy(true);
     setError(null);
     setStep("wait");
@@ -104,7 +109,16 @@ export function PasskeyEnrollment({ email, hasLocalPassword = true, onDone, onCa
         setStep("fail");
         return;
       }
-      const { res, data } = await post("/api/auth/mfa/passkey/register/verify", { response, name: finalName });
+      const { res, data } = await post("/api/auth/mfa/passkey/register/verify", {
+        response,
+        name: finalName,
+        ...(proofRequired ? { emailCode } : {}),
+      });
+      if (res.status === 403 && data.code === "email_proof_required") {
+        setError(t("emailCodeWrong"));
+        setStep("name");
+        return;
+      }
       if (!res.ok) {
         // Le défi est consommé : il faut de nouvelles options pour réessayer.
         setOptions(null);
@@ -243,10 +257,27 @@ export function PasskeyEnrollment({ email, hasLocalPassword = true, onDone, onCa
               onChange={(e) => setName(e.target.value)}
             />
           </div>
-                    <div className="flex items-center justify-between">
+          {proofRequired && (
+            <div className="space-y-2">
+              <div className="flex items-center gap-1">
+                <Label htmlFor="passkey-email-code">{t("emailCodeLabel")}</Label>
+                <HelpTip label={t("emailCodeHelp")} />
+              </div>
+              <Input
+                id="passkey-email-code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={emailCode}
+                onChange={(e) => setEmailCode(e.target.value.replace(/\D/g, ""))}
+                aria-invalid={!!error || undefined}
+              />
+            </div>
+          )}
+          <div className="flex items-center justify-between">
             {cancelButton}
             <Hint label={t("passkeySaveTip")}>
-              <Button type="button" aria-label={t("passkeySaveTip")} disabled={busy} onClick={() => void register()}>
+              <Button type="button" aria-label={t("passkeySaveTip")} disabled={busy || proofMissing} onClick={() => void register()}>
                 <KeyRound className="mr-2 h-4 w-4" aria-hidden="true" />
                 {t("passkeySave")}
               </Button>

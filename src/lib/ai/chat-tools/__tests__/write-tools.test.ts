@@ -5,6 +5,7 @@ import { z } from "zod";
 const requireOrgScoped = vi.fn();
 const dbLimit = vi.fn();
 const insertValues = vi.fn().mockResolvedValue(undefined);
+vi.mock("@/lib/ai/classification-sources", () => ({ isDatabaseAllowedForLocality: async () => true }));
 vi.mock("@/lib/auth/require-org-scoped", () => {
   class OrgScopeError extends Error {
     constructor(public response: unknown, public reason: string) {

@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { tallyConnections } from "@/lib/db/schema";
 import { decrypt, encrypt } from "@/lib/crypto";
+import { secretContext } from "@/lib/crypto-format";
 import { createTallyClient, type TallyClient } from "./client";
 
 export const TALLY_KEY_PATTERN = /^tly-[A-Za-z0-9_-]{8,200}$/;
@@ -34,7 +35,7 @@ export async function getTallyConnectionStatus(orgId: string): Promise<TallyConn
 
 export async function saveTallyKey(orgId: string, userId: string, key: string): Promise<void> {
   const values = {
-    apiKeyEncrypted: encrypt(key),
+    apiKeyEncrypted: encrypt(key, secretContext("tally_connections", "api_key_encrypted", orgId)),
     keySuffix: key.slice(-4),
     createdBy: userId,
     updatedAt: new Date(),
@@ -58,7 +59,7 @@ export async function getTallyClientForOrg(orgId: string): Promise<TallyClient |
     .limit(1);
   if (!row) return null;
   try {
-    return createTallyClient({ apiKey: decrypt(row.enc) });
+    return createTallyClient({ apiKey: decrypt(row.enc, secretContext("tally_connections", "api_key_encrypted", orgId)) });
   } catch {
     return null;
   }

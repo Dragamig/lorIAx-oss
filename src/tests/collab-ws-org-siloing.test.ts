@@ -33,6 +33,7 @@ vi.mock("@/lib/db", () => {
 
 const jwtVerify = vi.hoisted(() => vi.fn());
 vi.mock("jose", () => ({ jwtVerify }));
+vi.mock("@/lib/auth/session-store", () => ({ isAuthSessionActive: vi.fn(async () => true) }));
 
 import {
   checkDocumentAccess,
@@ -137,12 +138,15 @@ describe("verifyWsToken — organisation portée par le jeton", () => {
       globalRole: "admin",
       avatarUrl: null,
       tokenInvalidatedAt: null,
+      emailVerifiedAt: new Date(),
+      mustResetPassword: false,
+      suspendedAt: null,
     },
   ];
 
   it("expose l'organisation signée dans la charge utile", async () => {
     process.env.NEXTAUTH_SECRET = "secret-de-test";
-    jwtVerify.mockResolvedValue({ payload: { id: "user-a", orgId: "org-a" } });
+    jwtVerify.mockResolvedValue({ payload: { id: "user-a", orgId: "org-a", sid: "sid-a" } });
     setRows(userRow);
     await expect(verifyWsToken("jeton")).resolves.toMatchObject({
       id: "user-a",
@@ -152,7 +156,7 @@ describe("verifyWsToken — organisation portée par le jeton", () => {
 
   it("renvoie orgId null pour un jeton émis avant le cloisonnement", async () => {
     process.env.NEXTAUTH_SECRET = "secret-de-test";
-    jwtVerify.mockResolvedValue({ payload: { id: "user-a" } });
+    jwtVerify.mockResolvedValue({ payload: { id: "user-a", sid: "sid-a" } });
     setRows(userRow);
     await expect(verifyWsToken("jeton-legacy")).resolves.toMatchObject({
       orgId: null,

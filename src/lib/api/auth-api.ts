@@ -4,6 +4,7 @@ import { checkRateLimitAsync } from "@/lib/rate-limit";
 import { resolveRequestOrg } from "@/lib/org/resolve-request-org";
 import { canCrossOrgBoundary } from "@/lib/auth/rbac";
 import { getHooks } from "@/lib/modules/hooks";
+import { auditApiKeyFailure } from "@/lib/audit/security-events";
 import { apiError } from "./response";
 import type { UserRole, UserCapability } from "@/types";
 
@@ -52,7 +53,9 @@ export async function authenticateApiRequest(
       };
     }
 
-    const resolved = await resolveApiKey(key);
+    const resolved = await resolveApiKey(key, (reason, userId) =>
+      auditApiKeyFailure(key, reason, request, userId),
+    );
 
     if (!resolved) {
       return { error: apiError("Clé API invalide ou expirée", 401) };

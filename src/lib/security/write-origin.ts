@@ -5,7 +5,7 @@
  * CSRF, en plus de SameSite sur le cookie de session :
  *  1. toute méthode non sûre dont l'en-tête Origin diffère de l'origine de
  *     l'application est refusée ; Sec-Fetch-Site: cross-site aussi ;
- *  2. sans Origin ni Sec-Fetch-Site, seule une requête portant un Bearer
+ *  2. sans Origin ni Sec-Fetch-Site, seule une requête portant un Bearer lrx_
  *     (clé API) ou relevant d'une exception passe ;
  *  3. une écriture authentifiée par cookie doit porter un corps JSON
  *     (une requête « simple » inter-sites ne peut pas envoyer application/json
@@ -102,14 +102,10 @@ export function checkWriteOrigin(request: Request, config: WriteOriginConfig): W
 
   const headers = request.headers;
   const authorization = headers.get("authorization") ?? "";
-  // Un en-tête Authorization ne peut pas être posé par une page tierce sans CORS.
-  if (pathname.startsWith("/api/v1/")) {
-    // L'API publique accepte aussi la session par cookie : seule une clé API
-    // (Bearer lrx_) sans cookie de session est dispensée, le reste est contrôlé.
-    if (/^Bearer\s+lrx_\S+/i.test(authorization) && !hasSessionCookie(headers.get("cookie"))) return { ok: true };
-  } else if (/^Bearer\s+\S+/i.test(authorization)) {
-    return { ok: true };
-  }
+  // Seule une clé d'API (Bearer lrx_) sans cookie de session est dispensée : un en-tête
+  // Authorization ne peut pas être posé par une page tierce sans CORS. Les autres Bearer
+  // légitimes (CalDAV, crons, appels internes) relèvent des préfixes exemptés ci-dessus.
+  if (/^Bearer\s+lrx_\S+/i.test(authorization) && !hasSessionCookie(headers.get("cookie"))) return { ok: true };
 
   const origin = headers.get("origin");
   const fetchSite = headers.get("sec-fetch-site");
@@ -130,6 +126,9 @@ export function checkWriteOrigin(request: Request, config: WriteOriginConfig): W
     if (!normalized || !allowed.has(normalized)) return { ok: false, reason: "origin-mismatch" };
   } else if (!fetchSite) {
     return { ok: false, reason: "no-origin" };
+  } else if (!["same-origin", "none"].includes(fetchSite.toLowerCase())) {
+    // Sans Origin, seul same-origin (ou none, saisie directe) est admis ; same-site non.
+    return { ok: false, reason: "same-site-no-origin" };
   }
 
   // Écriture authentifiée par cookie : corps JSON exigé (ou multipart sur upload).

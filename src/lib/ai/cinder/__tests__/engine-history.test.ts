@@ -168,7 +168,7 @@ describe("mode historique de Cinder", () => {
   it("reprise : charge l'historique en base, jamais un tableau client", async () => {
     h.store.loadMessages.mockResolvedValue([
       { id: "a", role: "user", parts: [{ type: "text", text: "avant" }] },
-      { id: "b", role: "assistant", parts: [{ type: "text", text: "réponse" }] },
+      { id: "b", role: "assistant", parts: [{ type: "text", text: "réponse" }, { type: "data-origin", data: { locality: "cloud" } }] },
     ]);
     const res = await run(
       make({
@@ -340,5 +340,38 @@ describe("mode historique de Cinder", () => {
     await run(hist());
     expect(JSON.stringify(spy.mock.calls)).not.toContain(SECRET);
     spy.mockRestore();
+  });
+
+  it("R6 : réponse produite en local ou sans marque, jamais rejouée à un fournisseur cloud", async () => {
+    const SECRET_REPLY = "CONTENU-CONFIDENTIEL-DE-LA-BASE-CLIENTS";
+    h.store.loadMessages.mockResolvedValue([
+      { id: "a", role: "user", parts: [{ type: "text", text: "q1" }] },
+      { id: "b", role: "assistant", parts: [{ type: "text", text: SECRET_REPLY }, { type: "data-origin", data: { locality: "local" } }] },
+      { id: "c", role: "user", parts: [{ type: "text", text: "q2" }] },
+      { id: "d", role: "assistant", parts: [{ type: "text", text: SECRET_REPLY + " ancien" }] },
+    ]);
+    await run(make({ conversationId: CID, message: { role: "user", parts: [{ type: "text", text: "suite" }] } }));
+    expect(JSON.stringify(h.convert.mock.calls[0][0])).not.toContain("CONTENU-CONFIDENTIEL");
+  });
+
+  it("R6 : fournisseur local, l'historique est rejoué en entier", async () => {
+    h.plain.mockResolvedValue({ languageModel: {}, providerId: "l", model: "m", locality: "local" });
+    h.withFallback.mockResolvedValue({ languageModel: {}, providerId: "l", model: "m", usageType: "chat_database_actions", locality: "local" });
+    h.store.loadMessages.mockResolvedValue([
+      { id: "a", role: "user", parts: [{ type: "text", text: "q1" }] },
+      { id: "b", role: "assistant", parts: [{ type: "text", text: "reponse-locale" }, { type: "data-origin", data: { locality: "local" } }] },
+    ]);
+    await run(make({ conversationId: CID, message: { role: "user", parts: [{ type: "text", text: "suite" }] } }));
+    expect(JSON.stringify(h.convert.mock.calls[0][0])).toContain("reponse-locale");
+  });
+
+  it("R6 : la réponse enregistrée porte la nature du fournisseur qui l'a produite", async () => {
+    await run(hist({ newConversation: true }, "bonjour"));
+    await h.finish!.onFinish({
+      responseMessage: reply([{ type: "text", text: "salut" }]),
+      outcome: OK.complete,
+    });
+    const stored = h.store.appendMessage.mock.calls.map((c) => c[0]).find((a) => a.role === "assistant");
+    expect(stored.parts).toContainEqual({ type: "data-origin", data: { locality: "cloud" } });
   });
 });

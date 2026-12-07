@@ -2,6 +2,7 @@
  * V6.4.1 : la création d'un compte par un admin ne transmet jamais de mot de
  * passe. Secret aléatoire, mustResetPassword=true, lien d'activation 24 h.
  */
+import { createHash } from "crypto";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
@@ -27,6 +28,7 @@ vi.mock("@/lib/db", () => {
     from: vi.fn(() => self),
     where: vi.fn(() => self),
     limit: vi.fn(async () => []),
+    update: vi.fn(() => ({ set: () => ({ where: async () => undefined }) })),
     transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(self),
   };
   return { db: self };
@@ -97,6 +99,8 @@ describe("création d'utilisateur par un admin", () => {
     expect(body.emailSent).toBe(false);
     expect(body.activationUrl).toMatch(/\/reset-password\?token=[0-9a-f]{64}$/);
     const t = state.inserts.find((i) => i.table === passwordResetTokens)!;
-    expect(body.activationUrl).toContain(t.values.token as string);
+    const raw = (body.activationUrl as string).split("token=")[1];
+    expect(t.values.token).toBeUndefined();
+    expect(t.values.tokenHash).toBe(createHash("sha256").update(raw).digest("hex"));
   });
 });

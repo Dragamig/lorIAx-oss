@@ -28,8 +28,13 @@ vi.mock("@/lib/db", () => {
   const makeUpdater = (sink: unknown[]) => ({
     update: (table: unknown) => ({
       set: (values: Record<string, unknown>) => ({
-        where: async (cond: unknown) => {
+        where: (cond: unknown) => {
           sink.push(state.toWrite!(table, values, cond));
+          const done = Promise.resolve();
+          // `.returning()` du jeton : une ligne revendiquée (ou aucune si jeton invalide).
+          return Object.assign(done, {
+            returning: async () => (state.selectRows.length ? [{ id: "claimed" }] : []),
+          });
         },
       }),
     }),
@@ -41,10 +46,11 @@ vi.mock("@/lib/db", () => {
     where: () => self,
     limit: () => Promise.resolve(state.selectRows),
     // Buffered writes, committed only when the callback resolves.
-    transaction: async (fn: (tx: unknown) => Promise<void>) => {
+    transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
       const buffer: unknown[] = [];
-      await fn(makeUpdater(buffer));
+      const result = await fn(makeUpdater(buffer));
       state.committed.push(...buffer);
+      return result;
     },
     ...makeUpdater(state.committed),
   };

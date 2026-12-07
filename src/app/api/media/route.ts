@@ -4,6 +4,10 @@ import { getRequestOrgId } from "@/lib/org/get-request-org";
 import { ingestMedia } from "@/lib/media/ingest";
 import { FilterError, parseMediaFilters } from "@/lib/media/filters";
 import { listMedia } from "@/lib/media/list";
+import { rejectOversizedBody } from "@/lib/http/body-limit";
+import { VIDEO_MAX_UPLOAD_BYTES } from "@/lib/media/upload-limits";
+import { limitUserRoute } from "@/lib/http/route-rate-limit";
+import { RATE_LIMITS } from "@/lib/rate-limit";
 
 export async function GET(request: NextRequest) {
   const user = await getSessionUser();
@@ -30,6 +34,14 @@ export async function POST(request: NextRequest) {
 
   const orgId = await getRequestOrgId(user);
   if (!orgId) return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
+
+  const limited = await limitUserRoute("mediaUpload", user.id, RATE_LIMITS.mediaUpload);
+
+  if (limited) return limited;
+
+  const oversized = rejectOversizedBody(request, VIDEO_MAX_UPLOAD_BYTES);
+
+  if (oversized) return oversized;
 
   const formData = await request.formData();
   const file = formData.get("file");

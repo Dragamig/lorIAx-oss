@@ -1,3 +1,4 @@
+import { isEncrypted, settingSecretContext } from "@/lib/crypto-format";
 import { S3Client, HeadBucketCommand } from "@aws-sdk/client-s3";
 import { db } from "@/lib/db";
 import { systemSettings } from "@/lib/db/schema";
@@ -48,9 +49,9 @@ export async function createBackupS3Client(): Promise<{ client: S3Client; bucket
 
   let secretKey = config.s3BackupSecretKey;
   // Decrypt if encrypted (format: iv:authTag:ciphertext in hex)
-  if (/^[0-9a-f]{32}:[0-9a-f]{32}:/.test(secretKey)) {
+  if (isEncrypted(secretKey)) {
     try {
-      secretKey = decrypt(secretKey);
+      secretKey = decrypt(secretKey, settingSecretContext("backup_s3", "s3BackupSecretKey"));
     } catch (err) {
       console.error('Failed to decrypt backup S3 secret');
       return null;

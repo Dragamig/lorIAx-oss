@@ -6,9 +6,11 @@ import { apiSuccess, apiError } from "@/lib/api/response";
 import { checkSpaceWriteAccess } from "@/lib/auth/check-access";
 import { isClassificationAllowed } from "@/lib/auth/classification";
 import type { ClassificationLevel } from "@/types";
-import { createDocument, SpaceNotFoundError } from "@/lib/documents/create-document";
+import { createDocument, SpaceNotFoundError, ParentNotFoundError } from "@/lib/documents/create-document";
+import { validateParentInSpace } from "@/lib/documents/parent-guard";
 import { createFolder } from "@/lib/documents/create-folder";
 import { validateContentJson, ContentJsonError } from "@/lib/editor/validate-content-json";
+import { checkDatabaseBlocksAccess } from "@/lib/databases/api-document-blocks";
 import logger from "@/lib/logger";
 import slugify from "slugify";
 import { z } from "zod";
@@ -103,6 +105,12 @@ export async function POST(request: Request) {
   const canWrite = await checkSpaceWriteAccess(auth.user, spaceId);
   if (!canWrite) return apiError("Accès refusé", 403);
 
+  // Bases référencées : accessibles et situées dans l'espace cible (après l'accès en écriture).
+  if (validatedJson) {
+    const blocksErr = await checkDatabaseBlocksAccess(auth.user, validatedJson, spaceId);
+    if (blocksErr) return blocksErr;
+  }
+
   // Plafond de classification : un espace `confidential` n'accepte pas un document `public`.
   const floor = (space.classification || "internal") as ClassificationLevel;
   if (classification && !isClassificationAllowed(classification, floor)) {
@@ -116,14 +124,11 @@ export async function POST(request: Request) {
   // rattachait un document sous un parent d'un AUTRE espace : arborescence
   // incohérente, et le titre du document greffé apparaît dans un espace où son
   // auteur n'a rien à faire (même classe que le constat AZ-31 côté session).
+  // Lisibilité comprise (classification, permission documentaire) : même
+  // contrôle que la route REST, 404 uniforme si illisible ou hors espace.
   if (parentId) {
-    const [parent] = await db
-      .select({ id: documents.id, isFolder: documents.isFolder })
-      .from(documents)
-      .where(and(eq(documents.id, parentId), eq(documents.spaceId, spaceId)))
-      .limit(1);
-    if (!parent) return apiError("Document parent introuvable", 404);
-    if (!parent.isFolder) return apiError("Le parent doit être un dossier", 400);
+    const parentCheck = await validateParentInSpace(auth.user, parentId, spaceId);
+    if (!parentCheck.ok) return apiError(parentCheck.error, parentCheck.status);
   }
 
   // Collision de chemin : (space_id, file_path) est unique. Sans ce contrôle,
@@ -171,6 +176,7 @@ export async function POST(request: Request) {
     return apiSuccess(created, undefined, 201);
   } catch (e) {
     if (e instanceof SpaceNotFoundError) return apiError("Espace introuvable", 404);
+    if (e instanceof ParentNotFoundError) return apiError("Dossier parent introuvable", 404);
     const pgErr = e as { code?: string; cause?: { code?: string } } | null;
     if (pgErr?.code === "23505" || pgErr?.cause?.code === "23505") {
       return apiError("Un élément de même nom existe déjà dans cet espace", 409);

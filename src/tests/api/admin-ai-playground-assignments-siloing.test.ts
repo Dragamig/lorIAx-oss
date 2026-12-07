@@ -174,7 +174,7 @@ describe("POST /api/admin/ai/playground : cloisonnement", () => {
     const res = await POST(playgroundReq());
 
     expect(res.status).toBe(200);
-    expect(h.decrypt).toHaveBeenCalledWith("secret-de-org-a");
+    expect(h.decrypt).toHaveBeenCalledWith("secret-de-org-a", expect.stringContaining("ai_providers.api_key_enc"));
     expect(h.streamText).toHaveBeenCalledOnce();
   });
 

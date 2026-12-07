@@ -1,3 +1,4 @@
+import { isEncrypted, settingSecretContext } from "@/lib/crypto-format";
 import ldap from "ldapjs";
 import { db } from "@/lib/db";
 import { systemSettings } from "@/lib/db/schema";
@@ -59,9 +60,9 @@ export async function getLdapConfig(): Promise<LdapConfig> {
   const config = { ...defaultLdapConfig, ...(row[0].value as Partial<LdapConfig>) };
 
   // Déchiffrer le mot de passe LDAP si chiffré (format iv:tag:cipher)
-  if (config.ldapBindPassword && /^[0-9a-f]{32}:[0-9a-f]{32}:/.test(config.ldapBindPassword)) {
+  if (config.ldapBindPassword && isEncrypted(config.ldapBindPassword)) {
     try {
-      config.ldapBindPassword = decrypt(config.ldapBindPassword);
+      config.ldapBindPassword = decrypt(config.ldapBindPassword, settingSecretContext("ldap", "ldapBindPassword"));
     } catch {
       logger.error("Impossible de déchiffrer ldapBindPassword");
     }

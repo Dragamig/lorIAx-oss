@@ -7,6 +7,7 @@ import { eq, and } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { hasGlobalRole } from "@/lib/auth/rbac";
 import { encrypt } from "@/lib/crypto";
+import { secretContext } from "@/lib/crypto-format";
 import { getRequestOrgId } from "@/lib/org/get-request-org";
 
 const patchProviderSchema = z
@@ -38,7 +39,7 @@ export async function PATCH(
 
   const updates: Record<string, unknown> = { updatedAt: new Date() };
   if (typeof body.isEnabled === "boolean") updates.isEnabled = body.isEnabled;
-  if (typeof body.apiKey === "string" && body.apiKey) updates.apiKeyEnc = encrypt(body.apiKey);
+  if (typeof body.apiKey === "string" && body.apiKey) updates.apiKeyEnc = encrypt(body.apiKey, secretContext("image_providers", "api_key_enc", id));
   if (typeof body.displayName === "string" && body.displayName) updates.displayName = body.displayName;
 
   const [row] = await db

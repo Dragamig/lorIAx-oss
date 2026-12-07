@@ -58,7 +58,11 @@ export function buildReadTools(ctx: ChatToolContext) {
       "Liste les bases de données accessibles à l'utilisateur (id, nom, espace, nombre de lignes).",
     inputSchema: z.object({}),
     execute: withToolLog(ctx, "list_databases", async () => {
-      const dbs = await listAccessibleDatabases({ orgId: ctx.orgId, spaceIds: ctx.spaceIds });
+      const dbs = await listAccessibleDatabases({
+        orgId: ctx.orgId,
+        spaceIds: ctx.spaceIds,
+        locality: ctx.locality === "local" ? "local" : "cloud",
+      });
       return {
         databases: dbs.map((d) => ({
           id: d.id,

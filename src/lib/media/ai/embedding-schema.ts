@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { getDdlDb } from "@/lib/db/ddl";
 import { getActiveEmbeddingDimension } from "@/lib/ai/embedding-dimensions";
 
 /**
@@ -9,12 +10,13 @@ import { getActiveEmbeddingDimension } from "@/lib/ai/embedding-dimensions";
  * colonne déjà posée (la réindexation de changement de modèle la reconstruit).
  */
 export async function ensureMediaEmbeddingSchema(): Promise<void> {
-  await db.execute(sql`CREATE EXTENSION IF NOT EXISTS vector;`);
+  const ddl = getDdlDb();
+  await ddl.execute(sql`CREATE EXTENSION IF NOT EXISTS vector;`);
   const dimension = await getActiveEmbeddingDimension();
-  await db.execute(
+  await ddl.execute(
     sql.raw(`ALTER TABLE media_embeddings ADD COLUMN IF NOT EXISTS embedding vector(${dimension});`),
   );
-  await db.execute(
+  await ddl.execute(
     sql`CREATE INDEX IF NOT EXISTS idx_media_embeddings_vector ON media_embeddings USING hnsw (embedding vector_cosine_ops);`,
   );
 }

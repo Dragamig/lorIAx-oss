@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { getDdlDb } from "@/lib/db/ddl";
 import { kbChunks } from "@/lib/db/schema";
 import { generateEmbedding, isEmbeddingConfiguredAsync } from "@/lib/ai/embeddings";
 import { getActiveEmbeddingDimension } from "@/lib/ai/embedding-dimensions";
@@ -55,17 +56,18 @@ export function isKbEmbeddingConfigured(): Promise<boolean> {
  * et l'index HNSW cosinus. Chaque instruction est exécutée séparément.
  */
 export async function ensureKbSchema(): Promise<void> {
-  await db.execute(sql`CREATE EXTENSION IF NOT EXISTS vector;`);
+  const ddl = getDdlDb();
+  await ddl.execute(sql`CREATE EXTENSION IF NOT EXISTS vector;`);
   const dimension = await getActiveEmbeddingDimension();
   // Un type SQL ne peut pas être paramétré → interpolation via sql.raw.
   // IF NOT EXISTS : ne change PAS la dimension d'une colonne déjà posée — le
   // changement de dimension est géré par la route de ré-indexation (DROP+ADD).
-  await db.execute(
+  await ddl.execute(
     sql.raw(
       `ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS embedding vector(${dimension});`
     )
   );
-  await db.execute(
+  await ddl.execute(
     sql`CREATE INDEX IF NOT EXISTS idx_kb_chunks_embedding ON kb_chunks USING hnsw (embedding vector_cosine_ops);`
   );
 }

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { IntlMessageFormat } from "intl-messageformat";
+// @ts-ignore module .mjs sans types
 import { icuArgs } from "../../../scripts/icu-args.mjs";
 
 const args = (s: string) => [...icuArgs(s)].sort();

@@ -23,32 +23,20 @@ const automation: AutomationRow = {
 };
 const ctx = { event: "manual" } as ExecutionContext;
 const cfg = { title: "Nouveau document" };
-const dup = () => Object.assign(new Error("dup"), { code: "23505" });
-
-// Simule l'index unique (space_id, slug) : un titre déjà pris lève 23505.
-function simulateUniqueIndex() {
-  const taken = new Set<string>();
-  vi.mocked(createDocument).mockImplementation((async (input: { title: string }) => {
-    if (taken.has(input.title)) throw dup();
-    taken.add(input.title);
-    return { id: `id-${taken.size}`, title: input.title };
-  }) as never);
-}
-
 beforeEach(() => vi.clearAllMocks());
 
 describe("create_document : homonymes", () => {
-  it("deux créations dans le même espace : suffixe -2 puis -3", async () => {
-    simulateUniqueIndex();
-    const titles: string[] = [];
-    for (let i = 0; i < 3; i++) {
-      const res = (await createDocumentAction.execute(cfg, automation, ctx)) as { createdDocument: { title: string } };
-      titles.push(res.createdDocument.title);
-    }
-    expect(titles).toEqual(["Nouveau document", "Nouveau document 2", "Nouveau document 3"]);
+  it("le titre est conservé, l'unicité du chemin relève de createDocument", async () => {
+    vi.mocked(createDocument).mockImplementation((async (input: { title: string }) => ({
+      id: "id-1",
+      title: input.title,
+    })) as never);
+    const res = (await createDocumentAction.execute(cfg, automation, ctx)) as { createdDocument: { title: string } };
+    expect(res.createdDocument.title).toBe("Nouveau document");
+    expect(createDocument).toHaveBeenCalledTimes(1);
   });
 
-  it("une autre erreur que l'unicité remonte sans nouvelle tentative", async () => {
+  it("une erreur remonte sans nouvelle tentative", async () => {
     vi.mocked(createDocument).mockRejectedValue(new Error("boom"));
     await expect(createDocumentAction.execute(cfg, automation, ctx)).rejects.toThrow("boom");
     expect(createDocument).toHaveBeenCalledTimes(1);

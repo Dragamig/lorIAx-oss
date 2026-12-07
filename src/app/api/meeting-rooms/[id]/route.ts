@@ -11,6 +11,7 @@ import {
   canManageRooms,
 } from "@/lib/meeting-rooms/permissions";
 import { isValidOpeningHours } from "@/lib/meeting-rooms/opening-hours";
+import { safeErrorResponse } from "@/lib/api/safe-error";
 
 export async function GET(
   _request: NextRequest,
@@ -101,9 +102,7 @@ export async function PATCH(
     }
     return NextResponse.json(room);
   } catch (err) {
-    console.error("[PATCH /api/meeting-rooms/[id]]", err);
-    const message = err instanceof Error ? err.message : "Erreur interne";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return safeErrorResponse(err, { context: "PATCH /api/meeting-rooms/[id]" });
   }
 }
 
@@ -138,8 +137,6 @@ export async function DELETE(
 
     return NextResponse.json({ success: true });
   } catch (err) {
-    console.error("[DELETE /api/meeting-rooms/[id]]", err);
-    const message = err instanceof Error ? err.message : "Erreur interne";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return safeErrorResponse(err, { context: "DELETE /api/meeting-rooms/[id]" });
   }
 }

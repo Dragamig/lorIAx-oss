@@ -109,6 +109,16 @@ const nodes: Record<string, NodeSpec> = {
     attrs: { src: { default: null }, alt: { default: null }, title: { default: null } },
     draggable: true,
   },
+  databaseBlock: {
+    group: "block",
+    atom: true,
+    draggable: true,
+    attrs: {
+      databaseId: { default: null },
+      databaseName: { default: "Nouvelle base" },
+      viewMode: { default: "table" },
+    },
+  },
   chartBlock: {
     group: "block",
     atom: true,
@@ -148,7 +158,6 @@ export const API_ALLOWED_NODES: readonly string[] = Object.keys(nodes);
 
 /** Blocs à données externes ou à effets de bord, refusés par l'API. */
 export const API_REJECTED_BLOCKS: readonly string[] = [
-  "databaseBlock",
   "designBlock",
   "spreadsheetBlock",
   "whiteboardBlock",

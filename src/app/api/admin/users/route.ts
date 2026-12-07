@@ -7,8 +7,10 @@ import { organizationMembers } from "@/lib/db/schema-org";
 import { eq, inArray, sql } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { hasGlobalRole } from "@/lib/auth/rbac";
-import { revokeUserSessions } from "@/lib/auth/revoke-sessions";
+import { evictWsConnections } from "@/lib/realtime/ws-connections";
+import { revokeUserApiKeys, revokeUserSessions } from "@/lib/auth/revoke-sessions";
 import { clearAuthUserStateCache } from "@/lib/auth";
+import { findUnmanagedOrgIds } from "@/lib/auth/mfa/admin";
 import bcrypt from "bcryptjs";
 import slugify from "slugify";
 import { sendEmail } from "@/lib/email/send";
@@ -38,10 +40,23 @@ const updateUserSchema = z
     globalRole: z.string().max(32).optional(),
     name: z.string().max(200).optional(),
     capabilities: z.array(z.string().max(64)).max(16).optional(),
+    suspended: z.boolean().optional(),
   })
   .strict();
 
 const deleteUserSchema = z.object({ id: z.string().uuid() }).strict();
+
+const ROLE_RANK: Record<string, number> = { viewer: 0, editor: 1, admin: 2, super_admin: 3 };
+
+/** Vrai si `id` est le dernier compte super_admin de l'instance. */
+async function isLastSuperAdmin(id: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.globalRole, "super_admin"))
+    .limit(2);
+  return rows.length <= 1 && (rows.length === 0 || rows[0].id === id);
+}
 
 export async function GET() {
   const user = await getSessionUser();
@@ -239,7 +254,7 @@ export async function PATCH(request: NextRequest) {
 
   const parsedBody = await parseJson(request, updateUserSchema);
   if (!parsedBody.ok) return parsedBody.response;
-  const { id, globalRole, name, capabilities } = parsedBody.data;
+  const { id, globalRole, name, capabilities, suspended } = parsedBody.data;
 
   if (!id) {
     return NextResponse.json({ error: "ID requis" }, { status: 400 });
@@ -279,6 +294,8 @@ export async function PATCH(request: NextRequest) {
 
   if (name) updates.name = name;
 
+  if (suspended !== undefined) updates.suspendedAt = suspended ? new Date() : null;
+
   if (Object.keys(updates).length === 0) {
     return NextResponse.json({ error: "Aucune modification" }, { status: 400 });
   }
@@ -296,17 +313,71 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "Utilisateur introuvable" }, { status: 404 });
   }
 
-  let oldRole: string | null = null;
+  // Rang : lecture du rôle actuel de la cible (même réponse qu'une cible absente).
+  const [before] = await db
+    .select({ globalRole: users.globalRole })
+    .from(users)
+    .where(eq(users.id, id))
+    .limit(1);
+  if (!before) {
+    return NextResponse.json({ error: "Utilisateur introuvable" }, { status: 404 });
+  }
+  const oldRole: string | null = before.globalRole ?? null;
+  const callerRank = ROLE_RANK[user.globalRole] ?? -1;
+  const targetRank = ROLE_RANK[oldRole ?? ""] ?? 99;
+  const isSelf = id === user.id;
+  // Un compte de rang supérieur ou égal n'est pas modifiable (le super_admin, rang
+  // maximal, garde la main sur ses pairs ; le garde du dernier super_admin le borne).
+  if (!isSelf && targetRank >= callerRank && user.globalRole !== "super_admin") {
+    return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
+  }
+  // Rôle, capacités, suspension et nom sont portés par `users` : ils valent pour
+  // toutes les organisations du compte. Hors super_admin d'instance, refuser si la
+  // cible appartient à une organisation que l'acteur n'administre pas (B1). Seul
+  // le changement de son propre nom reste permis.
+  const selfNameOnly = isSelf && Object.keys(updates).every((k) => k === "name");
+  if (user.globalRole !== "super_admin" && !selfNameOnly) {
+    if ((await findUnmanagedOrgIds(user.id, id)).length > 0) {
+      return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
+    }
+  }
   if (updates.globalRole) {
-    const [before] = await db
-      .select({ globalRole: users.globalRole })
-      .from(users)
-      .where(eq(users.id, id))
-      .limit(1);
-    oldRole = before?.globalRole ?? null;
+    const newRank = ROLE_RANK[updates.globalRole as string];
+    if (isSelf && updates.globalRole !== oldRole) {
+      return NextResponse.json({ error: "Impossible de modifier votre propre rôle" }, { status: 403 });
+    }
+    if (newRank > callerRank) {
+      return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
+    }
+    if (oldRole === "super_admin" && updates.globalRole !== "super_admin" && (await isLastSuperAdmin(id))) {
+      return NextResponse.json({ error: "Impossible de retirer le dernier super admin" }, { status: 409 });
+    }
+  }
+
+  if (suspended === true) {
+    if (isSelf) {
+      return NextResponse.json({ error: "Impossible de suspendre votre propre compte" }, { status: 403 });
+    }
+    if (oldRole === "super_admin" && (await isLastSuperAdmin(id))) {
+      return NextResponse.json({ error: "Impossible de suspendre le dernier super admin" }, { status: 409 });
+    }
   }
 
   await db.update(users).set(updates).where(eq(users.id, id));
+
+  if (suspended !== undefined) {
+    auditSecurity(suspended ? "user_suspended" : "user_reactivated", {
+      userId: user.id,
+      result: "success",
+      request,
+      details: { targetUserId: id },
+    });
+    if (suspended) {
+      // Suspension : sessions coupées et clés d'API révoquées (V7.4.5).
+      await revokeUserSessions(id);
+      await revokeUserApiKeys(id);
+    }
+  }
 
   if (updates.globalRole) {
     auditSecurity("role_changed", {
@@ -360,11 +431,17 @@ export async function DELETE(request: NextRequest) {
 
   // Récupère le compte cible pour nommer l'espace d'archive.
   const [target] = await db
-    .select({ name: users.name, email: users.email })
+    .select({ name: users.name, email: users.email, globalRole: users.globalRole })
     .from(users)
     .where(eq(users.id, id))
     .limit(1);
   const archiveLabel = target?.name?.trim() || target?.email || "compte supprimé";
+  if (!target) {
+    return NextResponse.json({ error: "Utilisateur introuvable" }, { status: 404 });
+  }
+  if (target.globalRole === "super_admin" && (await isLastSuperAdmin(id))) {
+    return NextResponse.json({ error: "Impossible de supprimer le dernier super admin" }, { status: 409 });
+  }
 
   // Les contenus créés par le compte supprimé sont réassignés à l'admin qui
   // effectue la suppression : aucune perte, la suppression réussit toujours.
@@ -415,6 +492,8 @@ export async function DELETE(request: NextRequest) {
   // H10 : le compte n'existe plus (les clés d'API partent en cascade) ; l'état
   // mémoïsé est purgé pour que sa session soit rejetée sans attendre le cache.
   clearAuthUserStateCache(id);
+  // Sockets WebSocket ouvertes du compte supprimé : expulsées sans attendre la réévaluation.
+  evictWsConnections({ userId: id }, "Compte supprimé");
 
   auditSecurity("user_deleted", {
     userId: user.id,

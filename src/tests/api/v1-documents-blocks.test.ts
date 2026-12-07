@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   requireScope: vi.fn(),
   select: vi.fn(),
   checkSpaceWriteAccess: vi.fn(),
+  checkDocumentViewAccess: vi.fn(),
   createDocument: vi.fn(),
   createFolder: vi.fn(),
 }));
@@ -28,6 +29,7 @@ vi.mock("@/lib/db", () => ({ db: { select: h.select } }));
 vi.mock("@/lib/auth/check-access", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/auth/check-access")>()),
   checkSpaceWriteAccess: h.checkSpaceWriteAccess,
+  checkDocumentViewAccess: h.checkDocumentViewAccess,
 }));
 vi.mock("@/lib/documents/create-document", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/documents/create-document")>()),
@@ -83,6 +85,7 @@ beforeEach(() => {
   h.authenticateApiRequest.mockResolvedValue(AUTH);
   h.requireScope.mockReturnValue(null);
   h.checkSpaceWriteAccess.mockResolvedValue(true);
+  h.checkDocumentViewAccess.mockResolvedValue(true);
   h.createDocument.mockResolvedValue({ id: "doc-1", title: "Note", isFolder: false, parentId: null });
   h.createFolder.mockResolvedValue({ id: "dir-1", title: "Dossier", isFolder: true, filePath: "dossier/" });
 });
@@ -108,14 +111,14 @@ describe("POST /api/v1/documents : dossiers et blocs riches", () => {
   });
 
   it("parentId dossier du même espace : 201", async () => {
-    queue([{ id: SPACE }], [{ id: PARENT, isFolder: true }], []);
+    queue([{ id: SPACE }], [{ id: PARENT, spaceId: SPACE, isFolder: true }], []);
     const res = await post({ spaceId: SPACE, title: "Note", parentId: PARENT });
     expect(res.status).toBe(201);
     expect(h.createDocument).toHaveBeenCalledWith(expect.objectContaining({ parentId: PARENT }));
   });
 
   it("parentId qui n'est pas un dossier : 400, rien créé", async () => {
-    queue([{ id: SPACE }], [{ id: PARENT, isFolder: false }]);
+    queue([{ id: SPACE }], [{ id: PARENT, spaceId: SPACE, isFolder: false }]);
     const res = await post({ spaceId: SPACE, title: "Note", parentId: PARENT });
     expect(res.status).toBe(400);
     expect(h.createDocument).not.toHaveBeenCalled();
@@ -146,7 +149,7 @@ describe("POST /api/v1/documents : dossiers et blocs riches", () => {
     expect(arg.content).toBeUndefined();
   });
 
-  it("contentJson avec databaseBlock : 400 explicite avec chemin", async () => {
+  it("contentJson avec databaseBlock sans databaseId : 400 explicite avec chemin", async () => {
     queue([{ id: SPACE }]);
     const res = await post({
       spaceId: SPACE,
@@ -155,9 +158,23 @@ describe("POST /api/v1/documents : dossiers et blocs riches", () => {
     });
     expect(res.status).toBe(400);
     const json = await res.json();
-    expect(JSON.stringify(json)).toContain("non pris en charge");
-    expect(JSON.stringify(json)).toContain("content.0.type");
+    expect(JSON.stringify(json)).toContain("databaseId doit être un UUID");
+    expect(JSON.stringify(json)).toContain("content.0.attrs.databaseId");
     expect(json.success).toBe(false);
+    expect(h.createDocument).not.toHaveBeenCalled();
+  });
+
+  it("contentJson avec un nœud inconnu : 400 explicite avec chemin", async () => {
+    queue([{ id: SPACE }]);
+    const res = await post({
+      spaceId: SPACE,
+      title: "N",
+      contentJson: { type: "doc", content: [{ type: "nodeInconnu" }] },
+    });
+    expect(res.status).toBe(400);
+    const json = await res.json();
+    expect(JSON.stringify(json)).toContain("Nœud inconnu");
+    expect(JSON.stringify(json)).toContain("content.0.type");
     expect(h.createDocument).not.toHaveBeenCalled();
   });
 

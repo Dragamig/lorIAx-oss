@@ -1,3 +1,4 @@
+import { isEncrypted, settingSecretContext } from "@/lib/crypto-format";
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { hasGlobalRole, INSTANCE_ADMIN_ONLY_MESSAGE } from "@/lib/auth/rbac";
@@ -133,9 +134,9 @@ export async function PUT(request: NextRequest) {
       if (
         typeof secretKey === "string" &&
         secretKey.length > 0 &&
-        !/^[0-9a-f]{32}:[0-9a-f]{32}:/.test(secretKey)
+        !isEncrypted(secretKey)
       ) {
-        s3Config.s3BackupSecretKey = encrypt(secretKey);
+        s3Config.s3BackupSecretKey = encrypt(secretKey, settingSecretContext("backup_s3", "s3BackupSecretKey"));
       }
 
       await db

@@ -3,7 +3,8 @@ import { db } from "@/lib/db";
 import { documents, documentLinks, spaces } from "@/lib/db/schema";
 import { eq, inArray, or, and } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
-import { getAccessibleSpaceIds, isGlobalAdmin } from "@/lib/auth/check-access";
+import { getAccessibleSpaceIds } from "@/lib/auth/check-access";
+import { isOrgAdministrator } from "@/lib/auth/org-admin";
 import type { GraphData } from "@/types";
 import { getRequestOrgId } from "@/lib/org/get-request-org";
 
@@ -28,7 +29,9 @@ export async function GET(request: NextRequest) {
   const offset = Math.max(0, offsetParam);
 
   // Déterminer les espaces accessibles
-  const admin = isGlobalAdmin(user);
+  // Whole-organisation graph only for its real administrators: an admin of
+  // another tenant reaching the shared default tenant gets its own spaces only.
+  const admin = await isOrgAdministrator(user, orgId);
   const spaceIds = admin ? [] : await getAccessibleSpaceIds(user);
 
   // Si un spaceId est fourni, vérifier que l'utilisateur y a accès

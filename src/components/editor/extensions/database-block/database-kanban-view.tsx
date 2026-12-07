@@ -2,6 +2,7 @@
 
 import type { DbColumn, DbRow } from "./types";
 import { normalizeOptions } from "./options";
+import { pickGroupColumn } from "@/lib/bases/kanban";
 
 // ─── Kanban View ─────────────────────────────────────────────────────────────
 // Vue en lecture seule : regroupe les lignes par la 1re colonne « Choix ».
@@ -10,12 +11,14 @@ import { normalizeOptions } from "./options";
 export function KanbanView({
   columns,
   rows,
+  viewConfig,
 }: {
   columns: DbColumn[];
   rows: DbRow[];
+  viewConfig?: Record<string, unknown> | null;
 }) {
-  // Find the first select column for grouping
-  const groupColumn = columns.find((c) => c.type === "select");
+  // Colonne de la config de la vue si valide, sinon la 1re colonne select
+  const groupColumn = pickGroupColumn(columns, viewConfig);
 
   if (!groupColumn) {
     return (

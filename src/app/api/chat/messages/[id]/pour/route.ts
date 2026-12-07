@@ -2,10 +2,12 @@ import { parseJson } from "@/lib/api/parse-json";
 import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { chatMessages, chatChannelMembers } from "@/lib/db/schema-chat";
+import { chatMessages } from "@/lib/db/schema-chat";
 import { documents } from "@/lib/db/schema";
-import { eq, and } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
+import { canAccessChannel } from "@/lib/chat/channel-access";
+import { getRequestOrgId } from "@/lib/org/get-request-org";
 import { checkDocumentViewAccess, checkDocumentEditAccess } from "@/lib/auth/check-access";
 
 const pourSchema = z.object({ documentId: z.string().uuid() }).strict();
@@ -34,13 +36,10 @@ export async function POST(
   if (!msg || msg.deletedAt) return NextResponse.json({ error: "Message introuvable" }, { status: 404 });
 
   // Vérifier appartenance au canal
-  const [membership] = await db
-    .select()
-    .from(chatChannelMembers)
-    .where(and(eq(chatChannelMembers.channelId, msg.channelId), eq(chatChannelMembers.userId, user.id)))
-    .limit(1);
-
-  if (!membership) return NextResponse.json({ error: "Accès au canal refusé" }, { status: 403 });
+  const orgId = await getRequestOrgId(user);
+  if (!orgId || !(await canAccessChannel(user.id, msg.channelId, orgId))) {
+    return NextResponse.json({ error: "Accès au canal refusé" }, { status: 403 });
+  }
 
   // Vérifier droit d'écriture sur le document
   const [doc] = await db

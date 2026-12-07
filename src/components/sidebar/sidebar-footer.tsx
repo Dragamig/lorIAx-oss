@@ -25,6 +25,7 @@ import {
   DropdownMenuGroup,
   DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
+import { backgroundFetchInit } from "@/lib/auth/background-request";
 
 interface SidebarFooterProps {
   user: {
@@ -34,7 +35,7 @@ interface SidebarFooterProps {
   } | null;
 }
 
-const fetcher = (url: string) => fetch(url).then((r) => r.json());
+const fetcher = (url: string) => fetch(url, backgroundFetchInit).then((r) => r.json());
 
 export function SidebarFooter({ user }: SidebarFooterProps) {
   const t = useTranslations("shell.userMenu");

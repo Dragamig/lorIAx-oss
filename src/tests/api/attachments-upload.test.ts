@@ -124,6 +124,7 @@ function post(fd: FormData) {
   const req = new Request("http://localhost/api/attachments", {
     method: "POST",
     body: fd,
+    headers: { "content-length": "1000" },
   });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return import("@/app/api/attachments/route").then(({ POST }) => POST(req as any));
@@ -192,6 +193,7 @@ describe("POST /api/attachments : URL durable", () => {
     const req = new Request("http://localhost/api/attachments", {
       method: "POST",
       body: pngFormData(),
+      headers: { "content-length": "1000" },
     });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const res = await POST(req as any);
@@ -210,6 +212,7 @@ describe("POST /api/attachments : URL durable", () => {
     const req = new Request("http://localhost/api/attachments", {
       method: "POST",
       body: pngFormData(),
+      headers: { "content-length": "1000" },
     });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const res = await POST(req as any);

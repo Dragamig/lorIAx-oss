@@ -1,5 +1,6 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { classificationsAbove, type ProviderLocality } from "@/lib/ai/classification-policy";
 import {
   spaces,
   userDatabases,
@@ -26,8 +27,11 @@ export type DatabaseSummary = { id: string; name: string; rowCount: number };
 export async function listAccessibleDatabases(args: {
   orgId: string;
   spaceIds: string[];
+  /** Nature du fournisseur destinataire : écarte les bases des espaces au-dessus de son plafond. */
+  locality?: ProviderLocality;
 }): Promise<AccessibleDatabase[]> {
   if (args.spaceIds.length === 0) return [];
+  const blockedLevels = args.locality ? classificationsAbove(args.locality) : [];
   const rows = await db
     .select({
       id: userDatabases.id,
@@ -44,6 +48,7 @@ export async function listAccessibleDatabases(args: {
         inArray(userDatabases.spaceId, args.spaceIds),
         isNull(userDatabases.archivedAt),
         isNull(userDatabases.deletedAt),
+        ...(blockedLevels.length > 0 ? [notInArray(spaces.classification, blockedLevels)] : []),
       ),
     )
     .orderBy(asc(spaces.name), asc(userDatabases.name));

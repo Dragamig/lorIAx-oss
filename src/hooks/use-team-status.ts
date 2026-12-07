@@ -1,6 +1,7 @@
 "use client";
 
 import useSWR from "swr";
+import { backgroundFetchInit } from "@/lib/auth/background-request";
 
 export interface TeamMember {
   userId: string;
@@ -20,7 +21,7 @@ export interface TeamMember {
 }
 
 async function fetcher(url: string) {
-  const res = await fetch(url);
+  const res = await fetch(url, backgroundFetchInit);
   if (!res.ok) throw new Error("Erreur réseau");
   return res.json();
 }

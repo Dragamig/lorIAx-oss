@@ -1,4 +1,4 @@
-import bcrypt from "bcryptjs";
+import { verifyPassword } from "@/lib/auth/password-hash";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
@@ -40,7 +40,7 @@ export async function verifyReauth(
   }
 
   const ok = typeof password === "string" && password.length > 0
-    ? await bcrypt.compare(password, row.passwordHash)
+    ? await verifyPassword(password, row.passwordHash)
     : false;
   if (ok) await resetQuota(key, REAUTH_TIERS);
   return ok;

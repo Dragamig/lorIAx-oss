@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { aiProviders, organizations } from "@/lib/db/schema";
 import { aiModelAssignments } from "@/lib/db/schema-ai";
 import { decrypt } from "@/lib/crypto";
+import { secretContext } from "@/lib/crypto-format";
 import logger from "@/lib/logger";
 import { deriveRerankBaseUrl } from "@/lib/ai/rerank-url";
 import { envProviderLocality, providerLocality, type ProviderLocality } from "@/lib/ai/classification-policy";
@@ -71,10 +72,10 @@ export interface ResolvedEmbeddingProvider {
 // Helpers (internal)
 // ---------------------------------------------------------------------------
 
-function decryptApiKey(encrypted: string | null): string | null {
+function decryptApiKey(encrypted: string | null, providerId: string): string | null {
   if (!encrypted) return null;
   try {
-    return decrypt(encrypted);
+    return decrypt(encrypted, secretContext("ai_providers", "api_key_enc", providerId));
   } catch (err) {
     logger.warn({ err }, "Failed to decrypt API key for AI provider");
     return null;
@@ -84,7 +85,7 @@ function decryptApiKey(encrypted: string | null): string | null {
 function buildProviderInstance(
   record: typeof aiProviders.$inferSelect,
 ): { provider: ReturnType<typeof createAnthropic> | ReturnType<typeof createOpenAI> | ReturnType<typeof createMistral>; connectorType: ResolvedProvider["connectorType"]; locality: ProviderLocality } {
-  const apiKey = decryptApiKey(record.apiKeyEnc);
+  const apiKey = decryptApiKey(record.apiKeyEnc, record.id);
 
   if (record.connectorType === "anthropic") {
     return { provider: createAnthropic({ apiKey: apiKey || undefined }), connectorType: "anthropic", locality: "cloud" };
@@ -467,7 +468,7 @@ export async function resolveEmbeddingProviderInOrg(
 
     return {
       kind,
-      apiKey: decryptApiKey(provider.apiKeyEnc),
+      apiKey: decryptApiKey(provider.apiKeyEnc, provider.id),
       baseUrl: provider.apiBaseUrl ?? null,
       model: assignment.model,
       providerId: provider.id,
@@ -525,7 +526,7 @@ export async function resolveRerankProviderInOrg(
     }
 
     return {
-      apiKey: decryptApiKey(provider.apiKeyEnc),
+      apiKey: decryptApiKey(provider.apiKeyEnc, provider.id),
       baseUrl,
       model: assignment.model,
       providerId: provider.id,

@@ -2,11 +2,23 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { getRequestOrgId } from "@/lib/org/get-request-org";
 import { ingestMedia } from "@/lib/media/ingest";
+import { rejectOversizedBody } from "@/lib/http/body-limit";
+import { MAX_UPLOAD_BYTES } from "@/lib/media/upload-limits";
+import { limitUserRoute } from "@/lib/http/route-rate-limit";
+import { RATE_LIMITS } from "@/lib/rate-limit";
 
 /** Compatibilité : l'écriture passe par la médiathèque, `/api/media` est le successeur. */
 export async function POST(request: NextRequest) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
+
+  const limited = await limitUserRoute("upload", user.id, RATE_LIMITS.upload);
+
+  if (limited) return limited;
+
+  const oversized = rejectOversizedBody(request, MAX_UPLOAD_BYTES);
+
+  if (oversized) return oversized;
 
   const formData = await request.formData();
   const file = formData.get("file") as File | null;

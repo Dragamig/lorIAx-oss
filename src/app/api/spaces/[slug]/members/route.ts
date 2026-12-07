@@ -3,10 +3,10 @@ import { db } from "@/lib/db";
 import { spacePermissions, users, teams, teamMembers } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
+import { getSpacePermission } from "@/lib/auth/check-access";
 import { getSpaceBySlugForRequest } from "@/lib/org/scoped-space";
 import { getOrgMemberIds } from "@/lib/org/org-members";
 import { hasGlobalRole } from "@/lib/auth/rbac";
-import type { UserRole } from "@/types";
 import { pruneSpaceChannels } from "@/lib/chat/channel-access";
 import logger from "@/lib/logger";
 import { logActivity } from "@/lib/activity";
@@ -14,23 +14,11 @@ import { createNotification, createNotifications } from "@/lib/notifications";
 import { z } from "zod";
 import { recordIfRealSpace } from "@/lib/onboarding/progress";
 
-async function canManageSpace(userId: string, globalRole: UserRole, spaceId: string, ownerUserId: string | null) {
-  if (hasGlobalRole(globalRole, "admin")) return true;
-  if (ownerUserId === userId) return true;
-
-  const [perm] = await db
-    .select()
-    .from(spacePermissions)
-    .where(
-      and(
-        eq(spacePermissions.spaceId, spaceId),
-        eq(spacePermissions.userId, userId),
-        eq(spacePermissions.level, "admin")
-      )
-    )
-    .limit(1);
-
-  return !!perm;
+// Space management (settings, deletion, members): admin permission from the
+// single calculation getSpacePermission, which reads team grants and bounds
+// the global admin role to organisations the user really belongs to.
+async function canManageSpace(userId: string, spaceId: string): Promise<boolean> {
+  return (await getSpacePermission(userId, spaceId)) === "admin";
 }
 
 // GET — Lister les membres d'un espace
@@ -114,7 +102,7 @@ export async function POST(
   const space = await getSpaceBySlugForRequest(slug, user);
   if (!space) return NextResponse.json({ error: "Espace introuvable" }, { status: 404 });
 
-  const canManage = await canManageSpace(user.id, user.globalRole, space.id, space.ownerUserId);
+  const canManage = await canManageSpace(user.id, space.id);
   if (!canManage) return NextResponse.json({ error: "Permission refusée" }, { status: 403 });
 
   const body = await request.json();
@@ -259,7 +247,7 @@ export async function PATCH(
   const space = await getSpaceBySlugForRequest(slug, user);
   if (!space) return NextResponse.json({ error: "Espace introuvable" }, { status: 404 });
 
-  const canManage = await canManageSpace(user.id, user.globalRole, space.id, space.ownerUserId);
+  const canManage = await canManageSpace(user.id, space.id);
   if (!canManage) return NextResponse.json({ error: "Permission refusée" }, { status: 403 });
 
   const body = await request.json();
@@ -298,7 +286,7 @@ export async function DELETE(
   const space = await getSpaceBySlugForRequest(slug, user);
   if (!space) return NextResponse.json({ error: "Espace introuvable" }, { status: 404 });
 
-  const canManage = await canManageSpace(user.id, user.globalRole, space.id, space.ownerUserId);
+  const canManage = await canManageSpace(user.id, space.id);
   if (!canManage) return NextResponse.json({ error: "Permission refusée" }, { status: 403 });
 
   const permissionId = request.nextUrl.searchParams.get("permissionId");

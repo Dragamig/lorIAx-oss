@@ -1,7 +1,9 @@
 import { describe, it, expect } from "vitest";
+import { createHmac } from "node:crypto";
 import {
   generateWebhookToken,
   verifyWebhookSecret,
+  verifyWebhookRequest,
   buildWebhookPayload,
   sanitizeWebhookTriggerConfig,
 } from "@/lib/automations/webhook-inbound";
@@ -15,8 +17,22 @@ describe("webhook entrant — helpers", () => {
     expect(generateWebhookToken().token).not.toBe(a.token);
   });
 
-  it("verifyWebhookSecret : accepte si aucun secret configuré", () => {
-    expect(verifyWebhookSecret({}, null)).toBe(true);
+  it("verifyWebhookSecret : refuse si aucun secret configuré (item 49)", () => {
+    expect(verifyWebhookSecret({}, null)).toBe(false);
+    expect(verifyWebhookSecret({}, "")).toBe(false);
+    expect(verifyWebhookSecret({ secret: "" }, "")).toBe(false);
+  });
+
+  it("verifyWebhookRequest : en-tête secret OU signature HMAC du corps", () => {
+    const body = '{"a":1}';
+    const sig = createHmac("sha256", "s3cr3t").update(body).digest("hex");
+    expect(verifyWebhookRequest({ secret: "s3cr3t" }, { secret: "s3cr3t", signature: null, rawBody: body })).toBe(true);
+    expect(verifyWebhookRequest({ secret: "s3cr3t" }, { secret: null, signature: `sha256=${sig}`, rawBody: body })).toBe(true);
+    expect(verifyWebhookRequest({ secret: "s3cr3t" }, { secret: null, signature: sig, rawBody: body })).toBe(true);
+    expect(verifyWebhookRequest({ secret: "s3cr3t" }, { secret: null, signature: sig, rawBody: '{"a":2}' })).toBe(false);
+    expect(verifyWebhookRequest({ secret: "s3cr3t" }, { secret: null, signature: "zz", rawBody: body })).toBe(false);
+    expect(verifyWebhookRequest({}, { secret: null, signature: sig, rawBody: body })).toBe(false);
+    expect(verifyWebhookRequest({ secret: "s3cr3t" }, { secret: null, signature: null, rawBody: body })).toBe(false);
   });
 
   it("verifyWebhookSecret : exige le bon secret quand configuré", () => {

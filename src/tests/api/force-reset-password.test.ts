@@ -79,6 +79,6 @@ describe("force-reset-password", () => {
     vi.mocked(bcrypt.compare).mockResolvedValue(true as never);
     const res = await POST(req({ currentPassword: "ancienmdp1", password: "nouveaumdp1" }));
     expect(res.status).toBe(200);
-    expect(state.updates[0]).toMatchObject({ passwordHash: "$2a$12$nouveau", mustResetPassword: false });
+    expect(state.updates[0]).toMatchObject({ passwordHash: "$sha256-bcrypt$$2a$12$nouveau", mustResetPassword: false });
   });
 });

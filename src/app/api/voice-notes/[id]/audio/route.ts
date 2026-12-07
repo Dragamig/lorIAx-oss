@@ -7,6 +7,7 @@ import { checkRateLimitAsync, RATE_LIMITS } from "@/lib/rate-limit";
 import { guardVoiceNotesModule } from "@/lib/voice-notes/guards";
 import { loadVoiceNoteWithAccess } from "@/lib/voice-notes/access";
 import { serializeVoiceNote, updateVoiceNote } from "@/lib/voice-notes/store";
+import { rejectOversizedBody } from "@/lib/http/body-limit";
 import { canAcceptAudio } from "@/lib/voice-notes/state-machine";
 import { startTranscription } from "@/lib/voice-notes/transcription";
 import {
@@ -15,10 +16,9 @@ import {
   saveAudioStream,
   isInsideAudioDir,
   mimeTypeForExtension,
-  exceedsDeclaredSize,
   AUDIO_SNIFF_BYTES,
   ACCEPTED_AUDIO_MESSAGE,
-  TOO_LARGE_AUDIO_MESSAGE,
+  MAX_AUDIO_BYTES,
 } from "@/lib/voice-notes/audio";
 import type { VoiceNoteStatus } from "@/lib/voice-notes/types";
 
@@ -67,9 +67,9 @@ export async function POST(
 
   // Refus avant lecture du corps : un envoi manifestement hors plafond ne doit
   // pas être chargé en mémoire pour être ensuite rejeté.
-  if (exceedsDeclaredSize(request.headers.get("content-length"))) {
-    return NextResponse.json({ error: TOO_LARGE_AUDIO_MESSAGE }, { status: 413 });
-  }
+  // L'absence de Content-Length (chunked) est refusée comme un dépassement.
+  const oversized = rejectOversizedBody(request, MAX_AUDIO_BYTES);
+  if (oversized) return oversized;
 
   let formData: FormData;
   try {

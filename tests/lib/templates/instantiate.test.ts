@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 // ─── Mock DB pour la branche « template en base » ────────────────────────────
 const h = vi.hoisted(() => ({
   rows: [] as unknown[],
+  queue: [] as unknown[][],
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -10,7 +11,9 @@ vi.mock("@/lib/db", () => ({
     select: vi.fn(() => ({
       from: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
-      limit: vi.fn().mockResolvedValue(h.rows),
+      limit: vi.fn().mockImplementation(async () =>
+        h.queue.length ? h.queue.shift() : h.rows
+      ),
     })),
   },
 }));
@@ -22,6 +25,7 @@ import {
 
 beforeEach(() => {
   h.rows = [];
+  h.queue = [];
   vi.clearAllMocks();
 });
 
@@ -41,18 +45,25 @@ describe("instantiateTemplate — builtins", () => {
 
 describe("instantiateTemplate — base de données", () => {
   it("interpole le markdown du template avec le contexte", async () => {
-    h.rows = [
-      {
-        id: "tpl-1",
-        name: "Note perso",
-        isGlobal: true,
-        spaceId: null,
-        content: { markdown: "# Note de {{user.name}}" },
-      },
+    h.queue = [
+      [
+        {
+          id: "tpl-1",
+          name: "Note perso",
+          isGlobal: true,
+          spaceId: null,
+          organizationId: null,
+          isSystem: true,
+          content: { markdown: "# Note de {{user.name}}" },
+        },
+      ],
+      [{ organizationId: "org-A" }],
     ];
-    const out = await instantiateTemplate("tpl-1", {
-      user: { name: "Carla" },
-    });
+    const out = await instantiateTemplate(
+      "tpl-1",
+      { user: { name: "Carla" } },
+      { spaceId: "space-A" }
+    );
     expect(out.name).toBe("Note perso");
     expect(out.markdown).toBe("# Note de Carla");
   });
@@ -80,14 +91,19 @@ describe("instantiateTemplate — base de données", () => {
   });
 
   it("siloing : autorise un template non-global depuis son propre espace", async () => {
-    h.rows = [
-      {
-        id: "tpl-3",
-        name: "Privé OK",
-        isGlobal: false,
-        spaceId: "space-A",
-        content: { markdown: "ok" },
-      },
+    h.queue = [
+      [
+        {
+          id: "tpl-3",
+          name: "Privé OK",
+          isGlobal: false,
+          spaceId: "space-A",
+          organizationId: "org-A",
+          isSystem: false,
+          content: { markdown: "ok" },
+        },
+      ],
+      [{ organizationId: "org-A" }],
     ];
     const out = await instantiateTemplate("tpl-3", {}, { spaceId: "space-A" });
     expect(out.name).toBe("Privé OK");

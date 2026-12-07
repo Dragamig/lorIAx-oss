@@ -1,32 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { spaces, documents, spacePermissions } from "@/lib/db/schema";
-import { eq, and } from "drizzle-orm";
+import { spaces, documents } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
-import { hasGlobalRole } from "@/lib/auth/rbac";
-import { checkSpaceReadAccess } from "@/lib/auth/check-access";
-import type { UserRole } from "@/types";
+import { checkSpaceReadAccess, getSpacePermission } from "@/lib/auth/check-access";
 import { logActivity } from "@/lib/activity";
 import { getSpaceBySlugForRequest } from "@/lib/org/scoped-space";
+import { spaceColumns, projectSpace } from "@/lib/db/projections";
 import { z } from "zod";
 
-async function canManageSpace(userId: string, globalRole: UserRole, spaceId: string, ownerUserId: string | null) {
-  if (hasGlobalRole(globalRole, "admin")) return true;
-  if (ownerUserId === userId) return true;
-
-  const [perm] = await db
-    .select()
-    .from(spacePermissions)
-    .where(
-      and(
-        eq(spacePermissions.spaceId, spaceId),
-        eq(spacePermissions.userId, userId),
-        eq(spacePermissions.level, "admin")
-      )
-    )
-    .limit(1);
-
-  return !!perm;
+// Space management (settings, deletion, members): admin permission from the
+// single calculation getSpacePermission, which reads team grants and bounds
+// the global admin role to organisations the user really belongs to.
+async function canManageSpace(userId: string, spaceId: string): Promise<boolean> {
+  return (await getSpacePermission(userId, spaceId)) === "admin";
 }
 
 export async function GET(
@@ -48,19 +35,8 @@ export async function GET(
     return NextResponse.json({ error: "Espace introuvable" }, { status: 404 });
   }
 
-  // Projection : pas de gitRepoPath, ownerUserId, ownerTeamId, organizationId, isDemo
-  return NextResponse.json({
-    id: space.id,
-    name: space.name,
-    slug: space.slug,
-    type: space.type,
-    description: space.description,
-    icon: space.icon,
-    classification: space.classification,
-    appearancePreset: space.appearancePreset,
-    createdAt: space.createdAt,
-    updatedAt: space.updatedAt,
-  });
+  // Projection nommée : pas de gitRepoPath, ownerUserId, ownerTeamId, organizationId, isDemo
+  return NextResponse.json(projectSpace(space));
 }
 
 const updateSpaceSchema = z.object({
@@ -85,7 +61,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Espace introuvable" }, { status: 404 });
   }
 
-  const canManage = await canManageSpace(user.id, user.globalRole, space.id, space.ownerUserId);
+  const canManage = await canManageSpace(user.id, space.id);
   if (!canManage) {
     return NextResponse.json({ error: "Permission refusée" }, { status: 403 });
   }
@@ -107,7 +83,7 @@ export async function PATCH(
     .update(spaces)
     .set(updates)
     .where(eq(spaces.id, space.id))
-    .returning();
+    .returning(spaceColumns);
 
   logActivity({
     userId: user.id,
@@ -117,7 +93,7 @@ export async function PATCH(
     metadata: { name: updated.name },
   });
 
-  return NextResponse.json(updated);
+  return NextResponse.json(projectSpace(updated));
 }
 
 export async function DELETE(
@@ -134,7 +110,7 @@ export async function DELETE(
     return NextResponse.json({ error: "Espace introuvable" }, { status: 404 });
   }
 
-  const canManage = await canManageSpace(user.id, user.globalRole, space.id, space.ownerUserId);
+  const canManage = await canManageSpace(user.id, space.id);
   if (!canManage) {
     return NextResponse.json({ error: "Permission refusée" }, { status: 403 });
   }

@@ -82,6 +82,7 @@ export default function AdminAIDashboard() {
   const [period, setPeriod] = useState<Period>("24h");
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [forbidden, setForbidden] = useState(false);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -89,6 +90,8 @@ export default function AdminAIDashboard() {
       const res = await fetch(`/api/admin/ai/dashboard?period=${period}`);
       if (res.ok) {
         setData(await res.json());
+      } else if (res.status === 403) {
+        setForbidden(true);
       }
     } catch {
       // Silently fail — show empty state
@@ -145,6 +148,16 @@ export default function AdminAIDashboard() {
       : kpi.avgLatency < 2000
         ? "text-amber-600"
         : "text-red-600";
+
+  // Usage statistics cover every organisation of the instance: super_admin only.
+  if (forbidden) {
+    return (
+      <div className="rounded-lg border bg-muted/40 p-6 text-sm text-muted-foreground">
+        Le tableau de bord de consommation IA couvre toutes les organisations de
+        l&apos;instance : il est réservé à l&apos;administration d&apos;instance.
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 pb-24">

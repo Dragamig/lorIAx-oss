@@ -22,7 +22,7 @@ function req(kind?: string) {
   const fd = new FormData()
   fd.append("file", new File(["png"], "a.png", { type: "image/png" }))
   if (kind) fd.append("kind", kind)
-  return new NextRequest("http://x/api/studio/images", { method: "POST", body: fd })
+  return new NextRequest("http://x/api/studio/images", { method: "POST", body: fd, headers: { "content-length": "1000" } })
 }
 const row = {
   id: ID, filename: "a.png", storageKey: "k", mimeType: "image/png", sizeBytes: 3, organizationId: "org-1",

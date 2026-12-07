@@ -10,7 +10,7 @@ import { NextRequest } from "next/server";
 
 const state = vi.hoisted(() => ({
   updates: [] as Record<string, unknown>[],
-  keyRow: [] as unknown[],
+  keyRow: [{ globalRole: "viewer", name: "V", email: "v@x.test" }] as unknown[],
 }));
 
 const clearCache = vi.hoisted(() => vi.fn());
@@ -55,7 +55,7 @@ const req = (method: string, body: unknown) =>
 
 beforeEach(() => {
   state.updates = [];
-  state.keyRow = [];
+  state.keyRow = [{ globalRole: "viewer", name: "V", email: "v@x.test" }];
   clearCache.mockClear();
 });
 

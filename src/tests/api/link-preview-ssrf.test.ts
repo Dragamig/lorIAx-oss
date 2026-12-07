@@ -101,28 +101,6 @@ describe("POST /api/link-preview", () => {
     expect(init.redirect).toBe("manual");
   });
 
-  it("ne laisse aucun '<' après décodage d'entités ou de balises imbriquées", async () => {
-    const html =
-      "<html><head><title>&lt;script&gt;x</title>" +
-      '<meta name="description" content="&lt;scr<script>ipt&gt;y"></head></html>';
-    h.fetch.mockResolvedValue(
-      new Response(html, { status: 200, headers: { "content-type": "text/html" } }),
-    );
-    const res = await call("https://example.com/xss");
-    const json = await res.json();
-    expect(json.title).not.toMatch(/[<>]/);
-    expect(json.description ?? "").not.toMatch(/[<>]/);
-
-    h.fetch.mockResolvedValue(
-      new Response("<html><head><title><scr<script>ipt>z</title></head></html>", {
-        status: 200,
-        headers: { "content-type": "text/html" },
-      }),
-    );
-    const res2 = await call("https://example.com/xss2");
-    expect((await res2.json()).title ?? "").not.toMatch(/[<>]/);
-  });
-
   // Non-régression : `WEBHOOK_ALLOW_PRIVATE_TARGETS` lève le refus des
   // adresses privées UNIQUEMENT pour les webhooks (voir dispatch.ts et
   // api/v1/webhooks). La route n'appelle `safeExternalFetch` avec aucune

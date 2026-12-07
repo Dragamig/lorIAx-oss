@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { templates } from "@/lib/db/schema";
-import { eq, or } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { getAccessibleSpaceIds } from "@/lib/auth/check-access";
+import { getRequestOrgId } from "@/lib/org/get-request-org";
 import { canManageTemplateCategory } from "@/lib/auth/rbac";
 import { z } from "zod";
 import { BUILTIN_TEMPLATES } from "@/lib/templates/builtin";
@@ -12,6 +13,9 @@ import { deriveTemplateVariables } from "@/lib/automations/template-variables";
 export async function GET(request: NextRequest) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json([], { status: 401 });
+
+  const orgId = await getRequestOrgId(user);
+  if (!orgId) return NextResponse.json([], { status: 403 });
 
   const spaceId = request.nextUrl.searchParams.get("spaceId");
 
@@ -27,9 +31,13 @@ export async function GET(request: NextRequest) {
     .select()
     .from(templates)
     .where(
-      scopedSpaceId
-        ? or(eq(templates.isGlobal, true), eq(templates.spaceId, scopedSpaceId))
-        : eq(templates.isGlobal, true)
+      and(
+        // Modèles de l'organisation, ou modèles système du seed (visibles de toutes).
+        or(eq(templates.organizationId, orgId), eq(templates.isSystem, true)),
+        scopedSpaceId
+          ? or(eq(templates.isGlobal, true), eq(templates.spaceId, scopedSpaceId))
+          : eq(templates.isGlobal, true)
+      )
     )
     .orderBy(templates.category, templates.name);
 
@@ -66,6 +74,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
   }
 
+  const orgId = await getRequestOrgId(user);
+  if (!orgId) return NextResponse.json({ error: "Organisation introuvable" }, { status: 403 });
+
   // Si isGlobal: true, vérifier les droits selon la catégorie du modèle
   // (admin/super_admin partout, sinon l'éditeur de modèles dédié à la catégorie).
   if (parsed.data.isGlobal) {
@@ -94,6 +105,7 @@ export async function POST(request: Request) {
       ...parsed.data,
       variables,
       createdBy: user.id,
+      organizationId: orgId,
     })
     .returning();
 

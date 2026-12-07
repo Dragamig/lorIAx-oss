@@ -159,6 +159,7 @@ vi.mock("@/lib/logger", () => ({
 
 // ─── Modules réels sous test ────────────────────────────────────────────────
 
+import { createHash } from "crypto";
 import { POST as postUsers } from "@/app/api/setup/users/route";
 import { POST as postPurge } from "@/app/api/setup/purge/route";
 import { POST as postComplete } from "@/app/api/setup/complete/route";
@@ -239,7 +240,10 @@ beforeEach(() => {
 
 /** Instance neuve, jeton déjà engendré et persisté. */
 function instanceAmorcee(token: string = JETON_DB) {
-  h.state.settings.set(SETUP_TOKEN_KEY, { token, consumedAt: null });
+  h.state.settings.set(SETUP_TOKEN_KEY, {
+    tokenHash: createHash("sha256").update(token).digest("hex"),
+    consumedAt: null,
+  });
 }
 
 /**
@@ -374,27 +378,39 @@ describe("AZ-28 : contrat d'environnement, la variable reste facultative", () =>
     const res = await postUsers(requete("/api/setup/users", { body: utilisateurAdmin }));
 
     expect(res.status).toBe(401);
-    const stocke = h.state.settings.get(SETUP_TOKEN_KEY) as { token: string };
-    expect(typeof stocke?.token).toBe("string");
-    expect(stocke.token.length).toBeGreaterThan(20);
+    const stocke = h.state.settings.get(SETUP_TOKEN_KEY) as { tokenHash: string; token?: string };
+    expect(stocke?.tokenHash).toMatch(/^[0-9a-f]{64}$/);
+    // Item 30 : le jeton brut n'est jamais persisté.
+    expect(stocke.token).toBeUndefined();
 
     expect(logger.warn).toHaveBeenCalled();
     const banniere = JSON.stringify(vi.mocked(logger.warn).mock.calls);
-    expect(banniere).toContain(stocke.token);
+    const brut = /Jeton : ([A-Za-z0-9_-]+)/.exec(banniere)?.[1];
+    expect(brut).toBeTruthy();
+    expect(createHash("sha256").update(brut!).digest("hex")).toBe(stocke.tokenHash);
     expect(banniere).toContain("ASSISTANT D'INSTALLATION VERROUILL");
   });
 
   it("réutilise le jeton persisté au démarrage suivant, sans le régénérer", async () => {
     await postUsers(requete("/api/setup/users", { body: utilisateurAdmin }));
-    const premier = (h.state.settings.get(SETUP_TOKEN_KEY) as { token: string }).token;
+    const premier = (h.state.settings.get(SETUP_TOKEN_KEY) as { tokenHash: string }).tokenHash;
+    const brut = /Jeton : ([A-Za-z0-9_-]+)/.exec(JSON.stringify(vi.mocked(logger.warn).mock.calls))![1];
 
     await postUsers(requete("/api/setup/users", { body: utilisateurAdmin }));
-    const second = (h.state.settings.get(SETUP_TOKEN_KEY) as { token: string }).token;
+    const second = (h.state.settings.get(SETUP_TOKEN_KEY) as { tokenHash: string }).tokenHash;
 
     expect(second).toBe(premier);
 
     const accepte = await postUsers(
-      requete("/api/setup/users", { token: premier, body: utilisateurAdmin })
+      requete("/api/setup/users", { token: brut, body: utilisateurAdmin })
+    );
+    expect(accepte.status).toBe(200);
+  });
+
+  it("accepte encore un jeton stocké en clair par une version antérieure (lecture seule)", async () => {
+    h.state.settings.set(SETUP_TOKEN_KEY, { token: JETON_DB, consumedAt: null });
+    const accepte = await postUsers(
+      requete("/api/setup/users", { token: JETON_DB, body: utilisateurAdmin })
     );
     expect(accepte.status).toBe(200);
   });
@@ -507,9 +523,11 @@ describe("AZ-28 : limitation de débit et comparaison en temps constant", () => 
   });
 
   it("compare les jetons sans fuiter par la longueur", () => {
-    expect(safeEqualToken(JETON_DB, JETON_DB)).toBe(true);
-    expect(safeEqualToken("court", JETON_DB)).toBe(false);
-    expect(safeEqualToken(`${JETON_DB}x`, JETON_DB)).toBe(false);
+    const h2 = createHash("sha256").update(JETON_DB).digest("hex");
+    expect(safeEqualToken(JETON_DB, h2)).toBe(true);
+    expect(safeEqualToken("court", h2)).toBe(false);
+    expect(safeEqualToken(`${JETON_DB}x`, h2)).toBe(false);
+    expect(safeEqualToken(JETON_DB, "pas-un-hache")).toBe(false);
   });
 });
 
@@ -750,12 +768,11 @@ describe("AZ-28 : la consommation du jeton ne peut pas rouvrir l'assistant", () 
     await consommerAvecRelectureCassee();
 
     const stocke = h.state.settings.get(SETUP_TOKEN_KEY) as {
-      token: string;
+      tokenHash: string;
       consumedAt: string | null;
     };
-    // Un jeton VIDE serait rejeté à l'analyse : l'état repartirait de zéro.
-    expect(typeof stocke.token).toBe("string");
-    expect(stocke.token.length).toBeGreaterThan(20);
+    // Un haché VIDE serait rejeté à l'analyse : l'état repartirait de zéro.
+    expect(stocke.tokenHash).toMatch(/^[0-9a-f]{64}$/);
     expect(stocke.consumedAt).not.toBeNull();
   });
 

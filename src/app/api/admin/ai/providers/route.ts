@@ -8,7 +8,9 @@ import {
   hasGlobalRole,
   INSTANCE_ADMIN_ONLY_MESSAGE,
 } from "@/lib/auth/rbac";
+import { randomUUID } from "crypto";
 import { encrypt } from "@/lib/crypto";
+import { secretContext } from "@/lib/crypto-format";
 import { externalUrlSchema } from "@/lib/security/url-schema";
 import { parseJson } from "@/lib/api/parse-json";
 import { auditSecurity } from "@/lib/audit/security-events";
@@ -189,6 +191,7 @@ export async function POST(request: NextRequest) {
     organizationId = null;
   }
 
+  const newProviderId = randomUUID();
   const [provider] = await db
     .insert(aiProviders)
     .values({
@@ -196,7 +199,8 @@ export async function POST(request: NextRequest) {
       displayName,
       connectorType: connectorType || "openai_compatible",
       apiBaseUrl: apiBaseUrl || null,
-      apiKeyEnc: apiKeyEnc ? encrypt(apiKeyEnc) : null,
+      id: newProviderId,
+      apiKeyEnc: apiKeyEnc ? encrypt(apiKeyEnc, secretContext("ai_providers", "api_key_enc", newProviderId)) : null,
       defaultModel: defaultModel || null,
       pricing: pricing || null,
       icon: icon || null,
@@ -262,7 +266,7 @@ export async function PATCH(request: NextRequest) {
 
   // Chiffrer la clé API si fournie
   if (updates.apiKeyEnc) {
-    updates.apiKeyEnc = encrypt(updates.apiKeyEnc);
+    updates.apiKeyEnc = encrypt(updates.apiKeyEnc, secretContext("ai_providers", "api_key_enc", id));
   }
 
   // Si on active "isDefault", désactiver les autres de la même portée.

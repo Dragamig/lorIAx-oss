@@ -8,7 +8,17 @@ import { ChatServer } from "./src/lib/chat/chat-server";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { shutdownLogShipping } from "./src/lib/logger";
 import { INCLUDED_MODULE_IDS } from "./src/lib/modules/registry.generated";
+import { poolOptions } from "./src/lib/db/connection";
+import {
+  checkWsOrigin,
+  chatMaxPayload,
+  collabMaxPayload,
+  createUpgradeLimiter,
+  wsClientIp,
+  WS_PATHS,
+} from "./src/lib/realtime/ws-guard";
 
 const dev = process.env.NODE_ENV !== "production";
 const hostname = process.env.HOSTNAME || "0.0.0.0";
@@ -20,7 +30,9 @@ async function main() {
     ? path.join(__dirname, "src/lib/db/migrations")
     : path.join(__dirname, "migrations");
 
-  const migrationPool = new Pool({ connectionString: process.env.DATABASE_URL });
+  // Schema changes run with the migration role (MIGRATION_DATABASE_URL, falls
+  // back to DATABASE_URL), runtime queries with the application role.
+  const migrationPool = new Pool(poolOptions("migration"));
   const migrationDb = drizzle(migrationPool);
   try {
     await migrate(migrationDb, { migrationsFolder });
@@ -178,9 +190,14 @@ async function main() {
 
   // Initialize Chat WebSocket server
   const chatServer = new ChatServer();
+  chatServer.startRevalidation();
 
-  // Create bare WebSocket server (no HTTP server — we handle upgrades manually)
-  const wss = new WebSocketServer({ noServer: true });
+  // Serveurs WebSocket nus (pas de serveur HTTP : les upgrades sont gérés à la main).
+  // Un par canal, chacun avec son plafond de taille de message (V17.3.1) : un message
+  // plus gros ferme la connexion (code 1009) avant tout traitement.
+  const chatWss = new WebSocketServer({ noServer: true, maxPayload: chatMaxPayload() });
+  const collabWss = new WebSocketServer({ noServer: true, maxPayload: collabMaxPayload() });
+  const upgradeLimiter = createUpgradeLimiter();
 
   // Create HTTP server
   const server = createServer((req, res) => {
@@ -204,27 +221,56 @@ async function main() {
   // Handle WebSocket upgrades
   server.on("upgrade", (req, socket, head) => {
     const { pathname } = parse(req.url || "", true);
+    const isKnown = (WS_PATHS as readonly string[]).includes(pathname ?? "");
+
+    if (!isKnown) {
+      // Dev : le HMR de Next.js passe par ici, il gère lui-même son upgrade.
+      // Production : aucun autre chemin WebSocket n'existe, la socket est détruite (F14).
+      if (!dev) socket.destroy();
+      return;
+    }
+
+    const originCheck = checkWsOrigin({ headers: req.headers, production: !dev });
+    if (!originCheck.ok) {
+      console.warn(`[ws] Upgrade refusé (${originCheck.reason}) sur ${pathname}`);
+      socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+
+    const ip = wsClientIp(req.headers, req.socket.remoteAddress) ?? "unknown";
+    if (!upgradeLimiter.allow(ip)) {
+      console.warn(`[ws] Débit d'upgrades dépassé pour ${ip}`);
+      socket.write("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 60\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
 
     if (pathname === "/ws/chat") {
-      wss.handleUpgrade(req, socket, head, (ws: WebSocket) => {
+      chatWss.handleUpgrade(req, socket, head, (ws: WebSocket) => {
         chatServer.handleConnection(ws);
       });
       return;
     }
 
-    if (pathname === "/ws/collab") {
-      // Upgrade to WebSocket, then pass to Hocuspocus
-      wss.handleUpgrade(req, socket, head, (ws: WebSocket) => {
-        hocuspocus.handleConnection(ws, req);
-      });
-    }
-    // Other upgrades (Next.js HMR in dev) are handled by Next.js itself
+    // /ws/collab : upgrade WebSocket puis passage à Hocuspocus
+    collabWss.handleUpgrade(req, socket, head, (ws: WebSocket) => {
+      hocuspocus.handleConnection(ws, req);
+    });
   });
 
   server.listen(port, hostname, () => {
     console.log(`> LorIAx server ready on http://${hostname}:${port}`);
     console.log(`> Collaboration WebSocket on ws://${hostname}:${port}/ws/collab`);
     console.log(`> Mode: ${dev ? "development" : "production"}`);
+  });
+}
+
+// Arrêt : vide la file d'expédition des journaux (lignes d'audit des dernières secondes),
+// en 3 s au plus, puis ré-émet le signal pour garder le code de sortie par défaut.
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.once(signal, () => {
+    void shutdownLogShipping(3_000).finally(() => process.kill(process.pid, signal));
   });
 }
 

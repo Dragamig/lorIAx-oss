@@ -111,7 +111,8 @@ async function resolveMappingPipeline(
     const summary = await summarizeMeeting(
       transcriptText,
       meeting?.title ?? "",
-      await orgIdForSpace(meeting?.spaceId)
+      await orgIdForSpace(meeting?.spaceId),
+      meeting?.spaceId
     );
 
     if (meeting?.spaceId) {

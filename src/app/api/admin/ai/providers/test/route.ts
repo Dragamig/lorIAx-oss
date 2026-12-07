@@ -9,6 +9,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { aiProviders } from "@/lib/db/schema";
 import { decrypt } from "@/lib/crypto";
+import { secretContext } from "@/lib/crypto-format";
 import { hasGlobalRole, INSTANCE_ADMIN_ONLY_MESSAGE } from "@/lib/auth/rbac";
 import { resolveProviderScope } from "../scope";
 
@@ -156,7 +157,7 @@ export async function POST(request: NextRequest) {
     apiKey = null;
     if (provider.apiKeyEnc) {
       try {
-        apiKey = decrypt(provider.apiKeyEnc);
+        apiKey = decrypt(provider.apiKeyEnc, secretContext("ai_providers", "api_key_enc", provider.id));
       } catch {
         return NextResponse.json(
           { success: false, error: "Clé du fournisseur illisible" },

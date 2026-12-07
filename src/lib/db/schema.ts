@@ -186,6 +186,8 @@ export const users = pgTable("users", {
   themePreferences: jsonb("theme_preferences").default("{}"),
   tokenInvalidatedAt: timestamp("token_invalidated_at", { withTimezone: true }),
   mustResetPassword: boolean("must_reset_password").notNull().default(false),
+  // Compte suspendu (ASVS V7.4.5) : NULL = actif. Aucune connexion ni session tant que posé.
+  suspendedAt: timestamp("suspended_at", { withTimezone: true }),
   // NULL = email not verified yet. Existing rows and admin-created users get the
   // default (now), only the two self-service sign-up routes insert NULL explicitly.
   emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }).defaultNow(),
@@ -403,7 +405,14 @@ export const templates = pgTable("templates", {
   createdBy: uuid("created_by")
     .notNull()
     .references(() => users.id),
+  // Global = partagé à toute l'organisation propriétaire (jamais entre organisations).
   isGlobal: boolean("is_global").notNull().default(false),
+  // Cloisonnement multi-tenant (ASVS lot 2, R5). NULL = non rattaché : invisible partout (fail-closed).
+  organizationId: uuid("organization_id").references(() => organizations.id, {
+    onDelete: "cascade",
+  }),
+  // Modèle fourni par le seed : sans organisation, visible de toutes, lecture seule (jamais modifiable ni supprimable via l'API).
+  isSystem: boolean("is_system").notNull().default(false),
   spaceId: uuid("space_id").references(() => spaces.id, {
     onDelete: "cascade",
   }),
@@ -413,7 +422,7 @@ export const templates = pgTable("templates", {
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
-});
+}, (t) => [index("idx_templates_org").on(t.organizationId)]);
 
 // ============================================================
 // DESIGN TEMPLATES
@@ -436,7 +445,14 @@ export const designTemplates = pgTable("design_templates", {
   createdBy: uuid("created_by")
     .notNull()
     .references(() => users.id),
+  // Global = partagé à toute l'organisation propriétaire (jamais entre organisations).
   isGlobal: boolean("is_global").notNull().default(false),
+  // Cloisonnement multi-tenant (ASVS lot 2, I2). NULL = non rattaché : invisible partout (fail-closed).
+  organizationId: uuid("organization_id").references(() => organizations.id, {
+    onDelete: "cascade",
+  }),
+  // Modèle livré par l'application : sans organisation, visible de toutes, lecture seule. Jamais posé par l'API.
+  isSystem: boolean("is_system").notNull().default(false),
   spaceId: uuid("space_id").references(() => spaces.id, {
     onDelete: "cascade",
   }),
@@ -446,7 +462,7 @@ export const designTemplates = pgTable("design_templates", {
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
-});
+}, (t) => [index("idx_design_templates_org").on(t.organizationId)]);
 
 // ============================================================
 // EMBEDDINGS (pgvector)
@@ -616,7 +632,12 @@ export const passwordResetTokens = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    token: varchar("token", { length: 64 }).unique().notNull(),
+    // Hérité : le nouveau code n'y écrit plus jamais le jeton. Lu en repli le
+    // temps de la fenêtre de déploiement (liens émis par l'ancien runtime).
+    token: varchar("token", { length: 64 }).unique(),
+    // Nullable pendant la fenêtre de déploiement (l'ancien runtime insère sans
+    // haché). SET NOT NULL et purge de `token` : migration de la version suivante.
+    tokenHash: varchar("token_hash", { length: 64 }).unique(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     usedAt: timestamp("used_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -625,7 +646,6 @@ export const passwordResetTokens = pgTable(
   },
   (table) => [
     index("idx_reset_tokens_user").on(table.userId),
-    index("idx_reset_tokens_token").on(table.token),
   ]
 );
 
@@ -1124,7 +1144,9 @@ export const webhooks = pgTable(
     }),
     url: varchar("url", { length: 2048 }).notNull(),
     events: jsonb("events").notNull().default("[]"), // ["document.created", ...]
-    secret: varchar("secret", { length: 64 }).notNull(),
+    // Chiffré au format v1 (item 30) : 64 caractères hexadécimaux en clair
+    // deviennent environ 190 caractères chiffrés.
+    secret: varchar("secret", { length: 512 }).notNull(),
     active: boolean("active").notNull().default(true),
     failureCount: integer("failure_count").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -1976,6 +1998,10 @@ export const auditLogs = pgTable("audit_logs", {
   action: varchar("action", { length: 255 }).notNull(),
   details: jsonb("details"),
   ip: varchar("ip", { length: 45 }),
+  // ASVS L2 lot 2, item 32 : résultat normalisé (success | failure | denied) et
+  // identifiant de la requête, pour corréler une ligne d'audit à la ligne de journal.
+  outcome: varchar("outcome", { length: 16 }),
+  requestId: varchar("request_id", { length: 64 }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -1983,6 +2009,7 @@ export const auditLogs = pgTable("audit_logs", {
   index("audit_logs_user_id_idx").on(table.userId),
   index("audit_logs_action_idx").on(table.action),
   index("audit_logs_created_at_idx").on(table.createdAt),
+  index("audit_logs_request_id_idx").on(table.requestId),
 ]);
 
 // ============================================================

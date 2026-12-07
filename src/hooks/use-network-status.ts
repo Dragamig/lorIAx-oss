@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { backgroundFetchInit } from "@/lib/auth/background-request";
 
 interface NetworkStatus {
   /** Browser navigator.onLine flag */
@@ -26,6 +27,7 @@ export function useNetworkStatus(): NetworkStatus {
     try {
       const response = await fetch("/api/ping", {
         method: "HEAD",
+        ...backgroundFetchInit,
         cache: "no-store",
         signal: controller.signal,
       });

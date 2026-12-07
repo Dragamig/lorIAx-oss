@@ -20,11 +20,13 @@ import {
   peekQuotaExceeded,
   resetQuota,
 } from "@/lib/rate-limit";
+import { checkAccountUsable } from "@/lib/auth/account-state";
 import { hasScope, type ApiKeyScope } from "@/lib/auth/api-key";
 import { hasVerifiedFactor } from "@/lib/auth/mfa/service";
 import { isMfaRequiredRole } from "@/lib/auth/mfa/policy";
 import type { SessionUser, UserCapability } from "@/types";
 import crypto from "crypto";
+import { escapeXml } from "@/lib/xml";
 
 // ---------------------------------------------------------------------------
 // CalDAV XML helpers
@@ -37,6 +39,11 @@ const CS = "http://calendarserver.org/ns/";
 function xmlTag(ns: string, tag: string, content: string, attrs = ""): string {
   const prefix = ns === DAV ? "D" : ns === CALDAV ? "C" : "CS";
   return `<${prefix}:${tag}${attrs}>${content}</${prefix}:${tag}>`;
+}
+
+/** Balise feuille dont la valeur texte est échappée. */
+export function xmlText(ns: string, tag: string, value: string, attrs = ""): string {
+  return xmlTag(ns, tag, escapeXml(value), attrs);
 }
 
 function xmlSelfClose(ns: string, tag: string): string {
@@ -54,7 +61,7 @@ function wrapMultistatus(body: string): string {
 }
 
 function wrapResponse(href: string, propstats: string): string {
-  return xmlTag(DAV, "response", xmlTag(DAV, "href", href) + propstats);
+  return xmlTag(DAV, "response", xmlText(DAV, "href", href) + propstats);
 }
 
 function propstatOk(props: string): string {
@@ -231,13 +238,13 @@ export async function authenticateCalDAV(
     // Clé d'API saisie comme mot de passe d'application : seule voie ouverte aux
     // comptes protégés par un second facteur. Elle doit appartenir à l'adresse.
     if (password.startsWith("lrx_")) {
-      const viaKey = await authenticateApiKey(password, ip);
+      const viaKey = await authenticateApiKey(password, ip, "caldav_basic", request);
       return viaKey && viaKey.email.toLowerCase() === email ? viaKey : null;
     }
 
     if (await isCalDavQuotaExceeded(email, ip)) return null;
 
-    const bcrypt = (await import("bcryptjs")).default;
+    const { verifyPassword, verifyDummyPassword } = await import("@/lib/auth/password-hash");
     const user = await db
       .select()
       .from(users)
@@ -245,10 +252,11 @@ export async function authenticateCalDAV(
       .limit(1);
 
     if (user.length === 0 || !user[0].passwordHash) {
+      await verifyDummyPassword(password);
       await recordCalDavFailure(email, ip);
       return null;
     }
-    const valid = await bcrypt.compare(password, user[0].passwordHash);
+    const valid = await verifyPassword(password, user[0].passwordHash);
     if (!valid) {
       await recordCalDavFailure(email, ip);
       return null;
@@ -258,7 +266,7 @@ export async function authenticateCalDAV(
     // le seau n'a pas à s'en nourrir. Le refus tient à la contrainte de
     // changement de mot de passe, que rien ne permet de contourner en insistant.
     await resetCalDavQuota(email, ip);
-    if (user[0].mustResetPassword) return null;
+    if (checkAccountUsable(user[0], { via: "caldav_basic" })) return null;
     if (isMfaRequiredRole(user[0].globalRole) || (await hasVerifiedFactor(user[0].id))) {
       throw new CalDavApiKeyRequiredError();
     }
@@ -275,19 +283,27 @@ export async function authenticateCalDAV(
 
   // Bearer token (API key)
   if (authHeader.startsWith("Bearer ")) {
-    return authenticateApiKey(authHeader.slice(7), ip);
+    return authenticateApiKey(authHeader.slice(7), ip, "caldav_bearer", request);
   }
 
   return null;
 }
 
-async function authenticateApiKey(apiKey: string, ip: string | null): Promise<SessionUser | null> {
+async function authenticateApiKey(
+  apiKey: string,
+  ip: string | null,
+  via: "caldav_basic" | "caldav_bearer",
+  request: Request,
+): Promise<SessionUser | null> {
   // La clé elle-même tient lieu d'identité : un client synchronisant avec une
   // clé valide ne consomme rien, une clé refusée nourrit son propre seau.
   if (await isCalDavQuotaExceeded(apiKey, ip)) return null;
 
   const { resolveApiKey } = await import("@/lib/auth/api-key");
-  const resolved = await resolveApiKey(apiKey);
+  const { auditApiKeyFailure } = await import("@/lib/audit/security-events");
+  const resolved = await resolveApiKey(apiKey, (reason, userId) =>
+    auditApiKeyFailure(apiKey, reason, request, userId),
+  );
   if (!resolved) {
     await recordCalDavFailure(apiKey, ip);
     return null;
@@ -310,7 +326,7 @@ async function authenticateApiKey(apiKey: string, ip: string | null): Promise<Se
     return null;
   }
   await resetCalDavQuota(apiKey, ip);
-  if (user[0].mustResetPassword) return null;
+  if (checkAccountUsable(user[0], { via })) return null;
   return {
     id: user[0].id,
     email: user[0].email,
@@ -407,12 +423,12 @@ export async function handlePropfind(
     const responses = wrapResponse(
       `${caldavBase}/${path.principalId}/`,
       propstatOk(
-        xmlTag(DAV, "displayname", user.name) +
+        xmlText(DAV, "displayname", user.name) +
           xmlTag(DAV, "resourcetype", xmlSelfClose(DAV, "principal")) +
           xmlTag(
             CALDAV,
             "calendar-home-set",
-            xmlTag(DAV, "href", `${caldavBase}/${path.principalId}/`)
+            xmlText(DAV, "href", `${caldavBase}/${path.principalId}/`)
           )
       )
     );
@@ -441,7 +457,7 @@ export async function handlePropfind(
     let responses = wrapResponse(
       `${caldavBase}/${path.principalId}/`,
       propstatOk(
-        xmlTag(DAV, "displayname", "Calendriers") +
+        xmlText(DAV, "displayname", "Calendriers") +
           xmlTag(
             DAV,
             "resourcetype",
@@ -461,14 +477,14 @@ export async function handlePropfind(
       responses += wrapResponse(
         `${caldavBase}/${path.principalId}/${cal.caldavSlug}/`,
         propstatOk(
-          xmlTag(DAV, "displayname", cal.name) +
+          xmlText(DAV, "displayname", cal.name) +
             xmlTag(
               DAV,
               "resourcetype",
               xmlSelfClose(DAV, "collection") +
                 xmlSelfClose(CALDAV, "calendar")
             ) +
-            xmlTag(CS, "getctag", ctag) +
+            xmlText(CS, "getctag", ctag) +
             xmlTag(
               CALDAV,
               "supported-calendar-component-set",
@@ -515,14 +531,14 @@ export async function handlePropfind(
     let responses = wrapResponse(
       `${caldavBase}/${path.principalId}/${path.calendarSlug}/`,
       propstatOk(
-        xmlTag(DAV, "displayname", cal[0].name) +
+        xmlText(DAV, "displayname", cal[0].name) +
           xmlTag(
             DAV,
             "resourcetype",
             xmlSelfClose(DAV, "collection") +
               xmlSelfClose(CALDAV, "calendar")
           ) +
-          xmlTag(CS, "getctag", ctag)
+          xmlText(CS, "getctag", ctag)
       )
     );
 
@@ -531,8 +547,8 @@ export async function handlePropfind(
       responses += wrapResponse(
         `${caldavBase}/${path.principalId}/${path.calendarSlug}/${event.uid}.ics`,
         propstatOk(
-          xmlTag(DAV, "getetag", etag) +
-            xmlTag(DAV, "getcontenttype", "text/calendar; charset=utf-8")
+          xmlText(DAV, "getetag", etag) +
+            xmlText(DAV, "getcontenttype", "text/calendar; charset=utf-8")
         )
       );
     }
@@ -605,8 +621,8 @@ export async function handleReport(
     responses += wrapResponse(
       `${caldavBase}/${path.principalId}/${path.calendarSlug}/${event.uid}.ics`,
       propstatOk(
-        xmlTag(DAV, "getetag", etag) +
-          xmlTag(CALDAV, "calendar-data", escapeXml(icsData))
+        xmlText(DAV, "getetag", etag) +
+          xmlText(CALDAV, "calendar-data", icsData)
       )
     );
   }
@@ -826,13 +842,3 @@ export function handleOptions(): { status: number; headers: Record<string, strin
   };
 }
 
-// ---------------------------------------------------------------------------
-// Utility
-// ---------------------------------------------------------------------------
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}

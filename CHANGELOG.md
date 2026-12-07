@@ -4,6 +4,37 @@ Toutes les modifications notables sont consignées dans ce fichier.
 
 Le format est inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), et le projet suit [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [2.3.0] - 2026-12-07
+
+lorIAx-oss 2.3.0, basée sur LorIAx 1.243.3.
+
+### Ajouté
+
+- **API v1 des bases de données** : liste, création, lecture, renommage et archivage des bases, colonnes, lignes (filtre, tri, curseur, lots de 100) et vues table et kanban, avec permissions de clé dédiées. Un document créé par l'API peut porter un bloc de base du même espace.
+- **Conservation des journaux** : durées réglables par `AUDIT_LOG_RETENTION_DAYS` (365 par défaut, plancher imposé en base), `AI_USAGE_BODY_RETENTION_DAYS` (30) et `AI_USAGE_LOG_RETENTION_DAYS` (365). Expédition optionnelle des journaux vers un collecteur (`LOG_SHIP_URL`, désactivée par défaut).
+- `scripts/collab/compact-yjs-state.ts` : compaction ciblée d'un état de collaboration gonflé (simulation par défaut).
+
+### Sécurité
+
+- Remédiation ASVS 5.0 niveau 2, lots 1 et 2 : entrées et en-têtes web (CSP, `frame-ancestors`, origine des WebSocket), cloisonnement par organisation des modèles et de la recherche, plafond de classification sur les surfaces IA, hachage des mots de passe renforcé, sessions (suspension, révocation, expiration d'inactivité), enrôlement MFA conditionné à un code par e-mail.
+- Chiffrement au repos au format `v1:` (IV, étiquette, contexte), rotation par `ENCRYPTION_KEYS_PREVIOUS`, jetons de réinitialisation hachés, secrets de webhook et de LiveKit chiffrés, journaux JSON normalisés avec rédaction des secrets.
+- `GARAGE_RPC_SECRET` obligatoire dans tous les compose, sans valeur par défaut.
+- Dépendances : `dompurify` 3.5.0, `cross-spawn` 7.1.2, `glob` 14.0.7 pour `@serwist/*`.
+
+### Mise à jour depuis 2.2.0
+
+- **Reconnexion unique des utilisateurs** (cookie de session renommé, préfixe `__Secure-` en production).
+- **Migrations** : sauvegarder la base (`pg_dump -Fc`) avant la mise à jour, puis appliquer les migrations SQL 0083 à 0088 fournies dans `drizzle/` (organisation des modèles, suspension de compte, jetons hachés, index). La 0086 se joue en connexion directe à PostgreSQL, la 0088 (`CREATE INDEX CONCURRENTLY`) hors transaction ; `init-db` joue la 0087 et les rétro-remplissages.
+- **Collaboration** : les navigateurs qui gardent l'ancien état en IndexedDB doivent vider le cache du site avant de rouvrir un document.
+- Les webhooks entrants d'automatisme exigent `X-Webhook-Secret` ou `X-Webhook-Signature`. Les automatismes qui écrivent à des destinataires externes exigent l'option `allowExternalRecipient`.
+- Derrière un proxy, vérifier `TRUSTED_PROXY_COUNT`, `NEXTAUTH_URL` et l'URL LiveKit en `wss://`.
+
+### Corrigé
+
+- Collaboration : journal de migrations de position qui grossissait sans limite (état Yjs impossible à synchroniser), jeton WebSocket sans identifiant de session, motifs de refus d'authentification transmis au client.
+- Cloche des notifications (icônes manquantes pour les notifications d'automatisme et de salle de réunion), fuseau `Europe/Paris` déclaré dans next-intl.
+- Build Docker : compilation de `canvas` sous Alpine rétablie.
+
 ## [2.2.0] - 2026-12-02
 
 lorIAx-oss 2.2.0, basée sur LorIAx 1.239.4.
