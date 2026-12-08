@@ -645,7 +645,7 @@ export function AdminUsersTab() {
       <Dialog open={codeTarget !== null} onOpenChange={(o) => { if (!o && !codeBusy) closeCodeDialog(); }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Code d'enrôlement MFA de {codeTarget?.name}</DialogTitle>
+            <DialogTitle>Code d&apos;enrôlement MFA de {codeTarget?.name}</DialogTitle>
           </DialogHeader>
           {issuedCode ? (
             <div className="space-y-3">
@@ -658,7 +658,7 @@ export function AdminUsersTab() {
                 </Hint>
               </div>
               <p role="status" className="text-sm text-muted-foreground">
-                Affiché une seule fois. Valable jusqu'au {new Date(issuedCode.expiresAt).toLocaleString("fr-FR")}, usage unique. Transmettez-le hors de l'application.
+                Affiché une seule fois. Valable jusqu&apos;au {new Date(issuedCode.expiresAt).toLocaleString("fr-FR")}, usage unique. Transmettez-le hors de l&apos;application.
               </p>
             </div>
           ) : (

@@ -27,7 +27,8 @@ vi.mock("@/lib/db", async () => {
   const { PgDialect: D } = await import("drizzle-orm/pg-core");
   const { getTableName: name } = await import("drizzle-orm");
   const dialect = new D();
-  const tx: any = {
+  type FakeFn = (...args: never[]) => unknown;
+  const tx: Record<string, FakeFn> = {
     select: () => tx,
     from: () => tx,
     limit: async () => (state.token.usedAt ? [] : [state.token]),
@@ -39,14 +40,15 @@ vi.mock("@/lib/db", async () => {
           const sql = dialect.sqlToQuery(cond as never).sql;
           state.ops.push({ table: t, kind: "update", where: sql });
           if (t === "users" && "passwordHash" in values) state.passwordWrites += 1;
-          const p: any = Promise.resolve();
-          p.returning = async () => {
-            state.tokenWheres.push(sql);
-            // Équivalent de l'UPDATE conditionnel : une seule gagnante.
-            if (state.token.usedAt || state.token.expired) return [];
-            state.token.usedAt = new Date();
-            return [{ id: state.token.id }];
-          };
+          const p = Object.assign(Promise.resolve(), {
+            returning: async () => {
+              state.tokenWheres.push(sql);
+              // Équivalent de l'UPDATE conditionnel : une seule gagnante.
+              if (state.token.usedAt || state.token.expired) return [];
+              state.token.usedAt = new Date();
+              return [{ id: state.token.id }];
+            },
+          });
           return p;
         },
       }),

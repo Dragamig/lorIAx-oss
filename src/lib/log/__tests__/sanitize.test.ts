@@ -22,7 +22,13 @@ describe("redaction des secrets", () => {
       headers: { cookie: "sid=1", "set-cookie": "x" },
       tokensUsed: 42,
       list: [{ secret: "s" }],
-    }) as Record<string, any>;
+    }) as {
+      password: string;
+      user: { email: string; apiKey: string; nested: { refresh_token: string; Authorization: string } };
+      headers: Record<string, string>;
+      tokensUsed: number;
+      list: { secret: string }[];
+    };
     expect(out.password).toBe(REDACTED);
     expect(out.user.apiKey).toBe(REDACTED);
     expect(out.user.nested.refresh_token).toBe(REDACTED);
@@ -47,8 +53,8 @@ describe("redaction des secrets", () => {
   it("gère cycles, erreurs et profondeur", () => {
     const a: Record<string, unknown> = { n: 1 };
     a.self = a;
-    expect((redactValue(a) as any).self).toBe("[Circular]");
-    const e = redactValue(new Error("boom\nforgé token=abc12345")) as any;
+    expect((redactValue(a) as { self: unknown }).self).toBe("[Circular]");
+    const e = redactValue(new Error("boom\nforgé token=abc12345")) as { message: string };
     expect(e.message).not.toMatch(/\n/);
     expect(e.message).not.toContain("abc12345");
   });
