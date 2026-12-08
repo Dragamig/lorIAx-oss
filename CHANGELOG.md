@@ -4,9 +4,9 @@ Toutes les modifications notables sont consignées dans ce fichier.
 
 Le format est inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), et le projet suit [Semantic Versioning](https://semver.org/lang/fr/).
 
-## [2.3.0] - 2026-12-07
+## [2.3.0] - 2026-12-08
 
-lorIAx-oss 2.3.0, basée sur LorIAx 1.243.3.
+lorIAx-oss 2.3.0, basée sur LorIAx 1.243.5.
 
 ### Ajouté
 
@@ -20,6 +20,8 @@ lorIAx-oss 2.3.0, basée sur LorIAx 1.243.3.
 - Chiffrement au repos au format `v1:` (IV, étiquette, contexte), rotation par `ENCRYPTION_KEYS_PREVIOUS`, jetons de réinitialisation hachés, secrets de webhook et de LiveKit chiffrés, journaux JSON normalisés avec rédaction des secrets.
 - `GARAGE_RPC_SECRET` obligatoire dans tous les compose, sans valeur par défaut.
 - Dépendances : `dompurify` 3.5.0, `cross-spawn` 7.1.2, `glob` 14.0.7 pour `@serwist/*`.
+- Conversion en Markdown : niveau des titres borné entre 1 et 6, pour empêcher une consommation mémoire excessive provoquée par un document piégé.
+- `unzipper` 0.12.5 imposé sous `exceljs` (écriture de fichier hors du dossier cible lors de l'extraction d'une archive, GHSA-2756-j7rr-9464).
 
 ### Mise à jour depuis 2.2.0
 
