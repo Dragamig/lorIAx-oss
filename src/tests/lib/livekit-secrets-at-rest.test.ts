@@ -7,7 +7,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const h = vi.hoisted(() => ({ stored: {} as Record<string, unknown> }));
 
 vi.mock("@/lib/db", () => {
-  const chain: any = {
+  type Chain = { from: () => Chain; where: () => Chain; limit: () => Promise<unknown[]> };
+  const chain: Chain = {
     from: () => chain,
     where: () => chain,
     limit: async () => [{ key: "livekit", value: h.stored }],

@@ -11,7 +11,8 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/db", () => {
-  const chain: any = {
+  type Chain = { from: () => Chain; where: () => Chain; limit: () => Promise<unknown[]> };
+  const chain: Chain = {
     from: () => chain,
     where: () => chain,
     limit: async () => [{ key: "livekit", value: h.stored }],

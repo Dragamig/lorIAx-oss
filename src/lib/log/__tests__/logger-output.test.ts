@@ -4,7 +4,7 @@ import { buildLoggerOptions } from "@/lib/logger";
 
 function capture() {
   const lines: string[] = [];
-  const log = pino(buildLoggerOptions(), { write: (l: string) => void lines.push(l) } as any);
+  const log = pino(buildLoggerOptions(), { write: (l: string) => void lines.push(l) } as unknown as pino.DestinationStream);
   return { log, lines };
 }
 

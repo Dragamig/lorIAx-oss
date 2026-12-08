@@ -12,7 +12,12 @@ vi.mock("@/lib/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 vi.mock("@/lib/db", () => {
-  const tx: any = {
+  type FakeTx = {
+    update: () => unknown;
+    insert: () => unknown;
+    transaction: (fn: (t: unknown) => Promise<unknown>) => Promise<unknown>;
+  };
+  const tx: FakeTx = {
     update: () => ({ set: () => ({ where: async () => {} }) }),
     insert: () => ({
       values: async (v: Record<string, unknown>) => {

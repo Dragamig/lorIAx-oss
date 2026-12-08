@@ -1,5 +1,12 @@
 import { serializeAtomicNode } from "@/lib/documents/atomic-markdown";
 
+/** Normalise un niveau de titre venant des attributs de nœud : entier entre 1 et 6. */
+export function clampHeadingLevel(raw: unknown): number {
+  const n = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(n)) return n === Infinity ? 6 : 1;
+  return Math.min(6, Math.max(1, Math.floor(n)));
+}
+
 /** Convertisseur pur ProseMirror JSON vers Markdown (sans accès base ni disque). */
 /**
  * Simple ProseMirror JSON → Markdown converter.
@@ -38,7 +45,7 @@ function nodeToMarkdown(node: Record<string, unknown>): string {
       return inlineContent(content) + "\n";
 
     case "heading": {
-      const level = (attrs?.level as number) || 1;
+      const level = clampHeadingLevel(attrs?.level);
       return "#".repeat(level) + " " + inlineContent(content) + "\n";
     }
 
