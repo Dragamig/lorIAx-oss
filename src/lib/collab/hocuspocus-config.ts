@@ -4,8 +4,14 @@ import * as Y from "yjs";
 import { verifyWsToken, checkDocumentAccess, checkCollabDocumentEditAccess } from "./auth-ws";
 import { fetchYjsState, storeYjsState } from "./yjs-persistence";
 import { syncYjsToStorage } from "./markdown-sync";
+import { purgePositionMigrations } from "./position-migrations";
 import logger from "@/lib/logger";
 import { createMessageRateLimiter, RATE_LIMIT_CLOSE_CODE } from "./message-rate-limit";
+import { evictWsConnections, registerWsConnection } from "@/lib/realtime/ws-connections";
+import { createReentrancyGuard } from "@/lib/realtime/ws-pass";
+import { WS_REVOKED_CLOSE_CODE } from "@/lib/realtime/ws-guard";
+import { revalidateIdentity, revalidateIntervalMs } from "@/lib/realtime/ws-revalidate";
+import { revalidateCollabConnections, type CollabServerLike } from "./revalidate";
 
 // UUID v4 format validation (H5 — reject invalid document names)
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -17,6 +23,11 @@ const SYNC_DEBOUNCE_MS = 30_000; // 30 seconds
 /**
  * Create and configure the Hocuspocus collaboration server.
  */
+/** Erreur d'authentification portant son motif : Hocuspocus ne le transmet au client que via `reason`. */
+function authFailure(reason: string): Error {
+  return Object.assign(new Error(reason), { reason });
+}
+
 export function createHocuspocusServer(): Hocuspocus {
   // Un limiteur par serveur, état purgé à la déconnexion de chaque connexion
   const rateLimiter = createMessageRateLimiter();
@@ -63,11 +74,12 @@ export function createHocuspocusServer(): Hocuspocus {
         throw new Error("Identifiant de document invalide");
       }
 
-      // Verify JWT
-      const user = await verifyWsToken(data.token);
+      // Instant pris AVANT la vérification (I1) : une révocation pendant les lectures est postérieure à `connectedAt`.
+      const authStartedAt = Date.now();
+      const user = await verifyWsToken(data.token, "collab");
       if (!user) {
         logger.warn({ documentName: data.documentName }, "[collab] JWT verification failed — Non autorisé");
-        throw new Error("Non autorisé");
+        throw authFailure("Non autorisé");
       }
 
       // Jeton émis avant le cloisonnement multi-tenant du canal WS : il ne
@@ -79,7 +91,7 @@ export function createHocuspocusServer(): Hocuspocus {
           { userId: user.id, documentName: data.documentName },
           "[collab] Jeton sans organisation — reconnexion requise"
         );
-        throw new Error("Session expirée");
+        throw authFailure("Session expirée");
       }
 
       logger.info({ userId: user.id, globalRole: user.globalRole, orgId: user.orgId, documentName: data.documentName }, "[collab] JWT OK, checking access...");
@@ -93,7 +105,7 @@ export function createHocuspocusServer(): Hocuspocus {
       );
       if (!hasAccess) {
         logger.warn({ userId: user.id, globalRole: user.globalRole, documentName: data.documentName }, "[collab] checkDocumentAccess returned false — Accès refusé");
-        throw new Error("Accès refusé");
+        throw authFailure("Accès refusé");
       }
 
       // AZ-09 : la lecture ne donne pas l'écriture. Hocuspocus laisse
@@ -115,7 +127,7 @@ export function createHocuspocusServer(): Hocuspocus {
             { userId: user.id, documentName: data.documentName },
             "[collab] connectionConfig absent, lecture seule impossible a imposer, connexion refusee"
           );
-          throw new Error("Accès refusé");
+          throw authFailure("Accès refusé");
         }
         data.connectionConfig.readOnly = true;
         logger.info(
@@ -134,8 +146,51 @@ export function createHocuspocusServer(): Hocuspocus {
           // Organisation portée par le jeton signé — sert au cloisonnement
           // des re-vérifications d'écriture (hook `store`).
           orgId: user.orgId,
+          // Session liée au jeton (R17) et instant d'ouverture : réévaluation périodique (item 46).
+          sid: user.sid,
+          connectedAt: authStartedAt,
         },
       };
+    },
+
+    // Enregistre la connexion pour pouvoir l'expulser à la révocation de sa session (R18).
+    async connected(data: {
+      connection: {
+        close(event?: { code: number; reason: string }): void;
+        webSocket: { close(code?: number, reason?: string): void; once(ev: "close", cb: () => void): unknown };
+      };
+      context: { user?: { id?: string; sid?: string; connectedAt?: number } };
+    }) {
+      const u = data.context?.user;
+      if (!u?.id || !u.sid) return;
+      const unregister = registerWsConnection({
+        userId: u.id,
+        sid: u.sid,
+        close: (reason) => {
+          data.connection.close({ code: WS_REVOKED_CLOSE_CODE, reason });
+          data.connection.webSocket.close(WS_REVOKED_CLOSE_CODE, reason.slice(0, 120));
+        },
+      });
+      data.connection.webSocket.once("close", unregister);
+      // Course à l'ouverture (I1) : relecture de l'identité une fois enregistrée.
+      const denial = await revalidateIdentity({ userId: u.id, sid: u.sid, connectedAt: u.connectedAt ?? 0 });
+      if (denial) {
+        logger.warn({ userId: u.id, reason: denial }, "[collab] Révocation pendant l'ouverture, connexion fermée");
+        evictWsConnections({ userId: u.id, sid: u.sid });
+      }
+    },
+
+    // Journal de migrations de position y-tiptap : purgé dès le chargement, avant
+    // toute synchronisation vers un client (un état gonflé dépasse le plafond de message).
+    async afterLoadDocument(data: { document: Y.Doc; documentName: string }) {
+      try {
+        const res = purgePositionMigrations(data.document);
+        if (res.removed > 0) {
+          logger.info({ documentName: data.documentName, removed: res.removed }, "[collab] Journal de migrations de position purgé au chargement");
+        }
+      } catch (err) {
+        logger.error({ err, documentName: data.documentName }, "[collab] Purge du journal de migrations échouée");
+      }
     },
 
     extensions: [
@@ -145,7 +200,7 @@ export function createHocuspocusServer(): Hocuspocus {
           return state || null;
         },
 
-        async store(data: { documentName: string; state: Uint8Array; context: Record<string, unknown> }) {
+        async store(data: { documentName: string; state: Uint8Array; context: Record<string, unknown>; document?: Y.Doc }) {
           // Défense en profondeur. Depuis AZ-09, une connexion dépourvue du
           // droit d'écriture est ouverte en lecture seule et ses mises à jour
           // n'atteignent jamais le Y.Doc partagé. Ce contrôle ne reste utile
@@ -167,8 +222,21 @@ export function createHocuspocusServer(): Hocuspocus {
             }
           }
 
+          // Borne le journal de migrations de position avant l'enregistrement ;
+          // la suppression est faite dans le Y.Doc vivant, donc diffusée aux clients.
+          let state = data.state;
+          if (data.document) {
+            try {
+              if (purgePositionMigrations(data.document).removed > 0) {
+                state = Y.encodeStateAsUpdate(data.document);
+              }
+            } catch (err) {
+              logger.error({ err, documentName: data.documentName }, "[collab] Purge du journal de migrations échouée");
+            }
+          }
+
           // Store Yjs state immediately
-          await storeYjsState(data.documentName, data.state);
+          await storeYjsState(data.documentName, state);
 
           // Debounced sync to filesystem + git
           const existingTimer = syncTimers.get(data.documentName);
@@ -182,7 +250,7 @@ export function createHocuspocusServer(): Hocuspocus {
               syncTimers.delete(data.documentName);
               try {
                 const ydoc = new Y.Doc();
-                Y.applyUpdate(ydoc, data.state);
+                Y.applyUpdate(ydoc, state);
                 await syncYjsToStorage(data.documentName, ydoc, userId, userOrgId);
                 ydoc.destroy();
               } catch (err) {
@@ -216,6 +284,20 @@ export function createHocuspocusServer(): Hocuspocus {
       }
     },
   });
+
+  // Réévaluation périodique des connexions ouvertes (item 46).
+  const interval = revalidateIntervalMs();
+  if (interval > 0) {
+    const guarded = createReentrancyGuard(() =>
+      logger.warn("[collab] Passe de réévaluation précédente encore en cours, passe sautée")
+    );
+    const timer = setInterval(() => {
+      void guarded(() => revalidateCollabConnections(server as unknown as CollabServerLike)).catch((err) =>
+        logger.error({ err }, "[collab] Erreur réévaluation")
+      );
+    }, interval);
+    timer.unref?.();
+  }
 
   return server;
 }

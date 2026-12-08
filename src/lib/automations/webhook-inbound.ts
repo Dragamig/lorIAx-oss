@@ -3,7 +3,7 @@
  * Le token identifie l'automatisation dans l'URL publique ; le secret
  * (optionnel) authentifie l'appelant via l'en-tête X-Webhook-Secret.
  */
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 export function generateWebhookToken(): { token: string; secret: string } {
   return {
@@ -123,19 +123,43 @@ export function redactWebhookTriggerConfig<T extends { triggerType: string; trig
   return { ...row, triggerConfig: rest };
 }
 
-/**
- * Comparaison à temps constant du secret configuré vs celui fourni par
- * l'appelant. Si aucun secret n'est configuré, le webhook est public :
- * on accepte toute requête (le token dans l'URL sert alors seul de secret).
- */
-export function verifyWebhookSecret(config: { secret?: string }, provided: string | null): boolean {
-  if (!config.secret) return true; // webhook public (pas de secret configuré)
-  if (!provided) return false;
-  const a = Buffer.from(config.secret);
-  const b = Buffer.from(provided);
+function safeEqual(a: string, b: string): boolean {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
   // timingSafeEqual exige des buffers de même longueur : on compare d'abord la
   // longueur (fuite négligeable) avant l'égalité à temps constant du contenu.
-  return a.length === b.length && timingSafeEqual(a, b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+/**
+ * Comparaison à temps constant du secret configuré vs celui fourni par
+ * l'appelant. Refus par défaut (ASVS V2.3.2, item 49) : sans secret configuré
+ * (webhook hérité), toute requête est refusée ; le secret se génère en
+ * régénérant l'URL du webhook dans le builder.
+ */
+export function verifyWebhookSecret(config: { secret?: string }, provided: string | null): boolean {
+  if (!config.secret) return false;
+  if (!provided) return false;
+  return safeEqual(config.secret, provided);
+}
+
+/**
+ * Authentifie une requête entrante : en-tête `X-Webhook-Secret` (secret brut)
+ * OU en-tête `X-Webhook-Signature` (HMAC-SHA256 hex du corps brut, préfixe
+ * `sha256=` accepté), tous deux comparés en temps constant.
+ */
+export function verifyWebhookRequest(
+  config: { secret?: string },
+  req: { secret: string | null; signature: string | null; rawBody: string }
+): boolean {
+  if (!config.secret) return false;
+  if (req.secret && verifyWebhookSecret(config, req.secret)) return true;
+  if (req.signature) {
+    const provided = req.signature.trim().replace(/^sha256=/i, "").toLowerCase();
+    const expected = createHmac("sha256", config.secret).update(req.rawBody).digest("hex");
+    return safeEqual(expected, provided);
+  }
+  return false;
 }
 
 interface TallyBodyShape {

@@ -44,6 +44,8 @@ import type { SpaceItem, DocumentItem } from "./types";
 import {
   populateSpacesCache,
   populateDocTreeCache,
+  evictStaleEntries,
+  purgeConfidentialOfflineCopies,
   getCachedSpaces,
   getCachedDocumentTree,
 } from "@/lib/offline/cache-manager";
@@ -57,6 +59,10 @@ export function AppSidebar() {
   const user = useCurrentUser();
   const pathname = usePathname();
   const [spaces, setSpaces] = useState<SpaceItem[]>([]);
+  const spacesRef = useRef<SpaceItem[]>([]);
+  useEffect(() => {
+    spacesRef.current = spaces;
+  }, [spaces]);
   const [activeSpace, setActiveSpace] = useState<string | null>(null);
   // Vrai quand l'espace actif vient d'une URL /s/[slug] ou du sélecteur (pas du défaut initial).
   const explicitSpaceRef = useRef(false);
@@ -115,7 +121,7 @@ const [creatingFolder, setCreatingFolder] = useState(false);
     if (!explicitSpaceRef.current) return;
     const id = findSpaceIdBySlug(spaces, activeSpace);
     if (id) setLastSpaceCookie(id);
-  }, [activeSpace, spaces]);
+  }, [activeSpace]);
 
   const handleActiveSpaceChange = useCallback((slug: string | null) => {
     explicitSpaceRef.current = true;
@@ -156,6 +162,8 @@ const [creatingFolder, setCreatingFolder] = useState(false);
 
   useEffect(() => {
     loadSpaces();
+    // Conservation hors ligne bornée (7 jours) : retire les entrées périmées.
+    void purgeConfidentialOfflineCopies().then(() => evictStaleEntries());
   }, [loadSpaces]);
 
   const reloadDocuments = useCallback(() => {
@@ -166,7 +174,11 @@ const [creatingFolder, setCreatingFolder] = useState(false);
         if (Array.isArray(data)) {
           setDocuments(data);
           // Populate offline cache
-          populateDocTreeCache(activeSpace, data);
+          populateDocTreeCache(
+            activeSpace,
+            data,
+            spacesRef.current.find((sp) => sp.slug === activeSpace)?.classification ?? null,
+          );
         }
       })
       .catch(() => {

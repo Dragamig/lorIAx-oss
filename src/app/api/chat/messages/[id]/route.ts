@@ -2,11 +2,12 @@ import { parseJson } from "@/lib/api/parse-json";
 import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { chatMessages, chatChannelMembers, chatChannels } from "@/lib/db/schema-chat";
-import { eq, and } from "drizzle-orm";
+import { chatMessages, chatChannels } from "@/lib/db/schema-chat";
+import { eq } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { hasGlobalRole } from "@/lib/auth/rbac";
 import { getRequestOrgId } from "@/lib/org/get-request-org";
+import { canAccessChannel } from "@/lib/chat/channel-access";
 
 const EDIT_WINDOW_MS = 15 * 60 * 1000;
 
@@ -25,12 +26,11 @@ export async function PATCH(
   if (!msg || msg.deletedAt) return NextResponse.json({ error: "Introuvable" }, { status: 404 });
   if (msg.authorId !== user.id) return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
 
-  const [patchMembership] = await db
-    .select({ channelId: chatChannelMembers.channelId })
-    .from(chatChannelMembers)
-    .where(and(eq(chatChannelMembers.channelId, msg.channelId), eq(chatChannelMembers.userId, user.id)))
-    .limit(1);
-  if (!patchMembership) return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
+  // Appartenance réelle (organisation, équipe, espace), pas la seule ligne de canal (R9)
+  const patchOrgId = await getRequestOrgId(user);
+  if (!patchOrgId || !(await canAccessChannel(user.id, msg.channelId, patchOrgId))) {
+    return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
+  }
 
   if (Date.now() - msg.createdAt.getTime() > EDIT_WINDOW_MS) {
     return NextResponse.json({ error: "Délai d'édition dépassé (15 min)" }, { status: 403 });
@@ -84,12 +84,9 @@ export async function DELETE(
   }
 
   if (!isAdmin) {
-    const [deleteMembership] = await db
-      .select({ channelId: chatChannelMembers.channelId })
-      .from(chatChannelMembers)
-      .where(and(eq(chatChannelMembers.channelId, msg.channelId), eq(chatChannelMembers.userId, user.id)))
-      .limit(1);
-    if (!deleteMembership) return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
+    if (!(await canAccessChannel(user.id, msg.channelId, requestOrgId))) {
+      return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
+    }
   }
 
   await db.update(chatMessages).set({ deletedAt: new Date() }).where(eq(chatMessages.id, id));

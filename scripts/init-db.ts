@@ -23,11 +23,14 @@
  */
 import { spawnSync } from "node:child_process";
 import { Pool } from "pg";
+import { backfillTemplatesOrg } from "./backfill-templates-org";
+import { backfillDesignTemplatesOrg } from "./backfill-design-templates-org";
 import { backfillCanvasDocumentLinks } from "./backfill-canvas-document-links";
 import { backfillSpreadsheetSpace } from "./backfill-spreadsheet-space";
 import { ensureMediaExtensions } from "./migrate-media";
 import { ensureRowHistoryTriggers } from "./migrate-row-history";
 import { ensureRowCommentsAndTasks, ensureTaskKindRowValue } from "./migrate-row-comments";
+import { ensureAuditLogsStructure } from "./migrate-audit-logs";
 import { ensureAttachmentsRetired, importArchivedMedia } from "./retire-attachments";
 import { ensureDefaultOrganizationForEdition } from "./ensure-default-org";
 import { closeRegistrationOnUpgrade } from "./close-registration-on-upgrade";
@@ -278,7 +281,7 @@ async function backfillMeetingRoomOrg(): Promise<void> {
         FROM (
           SELECT DISTINCT ON (user_id) user_id, organization_id
             FROM organization_members
-           ORDER BY user_id, created_at ASC
+           ORDER BY user_id, joined_at ASC
         ) om
        WHERE mr.organization_id IS NULL
          AND om.user_id = mr.created_by;`
@@ -416,6 +419,9 @@ async function main() {
   // Commentaires et tâches de ligne (lot 3) : valeur d'enum et contrainte, tables et colonnes viennent du push.
   await ensureRowCommentsAndTasks();
 
+  // Journal d'audit (item 32) : fonction de purge audit_logs_purge (migration 0087) et son GRANT, colonnes et index viennent du push.
+  await ensureAuditLogsStructure();
+
   // Organisation par defaut (edition oss seulement) : sans elle, l'assistant de configuration echoue sur
   // base vide. L'edition commerciale ne la cree pas : register-org / provision-org creent les organisations.
   {
@@ -441,6 +447,34 @@ async function main() {
   await backfillMeetingRoomOrg();
 
   await normalizeOrgLimitSentinels();
+
+  // Rattachement des modèles à leur organisation (R5). Fail-closed côté routes :
+  // sans ce backfill, tous les modèles existants deviendraient invisibles.
+  {
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+    try {
+      const st = await backfillTemplatesOrg(pool);
+      console.log(
+        `✓ Backfill templates.organization_id : ${st.fromSpace} via espace, ${st.fromCreator} via créateur, ${st.remainingNull} restant(s) sans organisation`
+      );
+    } finally {
+      await pool.end();
+    }
+  }
+
+  // Rattachement des modèles de design à leur organisation (I2). Fail-closed côté
+  // routes : sans ce backfill, tous les modèles de design existants deviendraient invisibles.
+  {
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+    try {
+      const st = await backfillDesignTemplatesOrg(pool);
+      console.log(
+        `✓ Backfill design_templates.organization_id : ${st.fromSpace} via espace, ${st.fromCreator} via créateur, ${st.remainingNull} restant(s) sans organisation`
+      );
+    } finally {
+      await pool.end();
+    }
+  }
 
   // Rattachement des canevas (tableau blanc / mind map / design) à leur
   // document porteur. Les routes sont fail-closed : sans ce backfill, tout

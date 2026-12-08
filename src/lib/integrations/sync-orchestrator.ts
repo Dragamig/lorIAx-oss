@@ -12,6 +12,7 @@ import { contentHash } from "./base";
 import { airtableProvider } from "./airtable/client";
 import { notionProvider } from "./notion/client";
 import { decrypt } from "@/lib/crypto";
+import { secretContext } from "@/lib/crypto-format";
 import { uploadFile } from "@/lib/storage/s3";
 import { resolveDownloadedStorageType } from "@/lib/storage/downloaded-content-type";
 import { randomUUID } from "crypto";
@@ -23,8 +24,8 @@ import { safeExternalFetch } from "@/lib/security/outbound-fetch";
  * ARCH-08 — Déchiffre les credentials stockés en BDD.
  * ENCRYPTION_KEY est obligatoire (cf. lib/env.ts) ; pas de fallback en clair.
  */
-function decryptCredentials(credentialsEnc: string): string {
-  return decrypt(credentialsEnc);
+function decryptCredentials(credentialsEnc: string, mappingId: string): string {
+  return decrypt(credentialsEnc, secretContext("external_database_mappings", "credentials_enc", mappingId));
 }
 
 function getProvider(name: string): ExternalProvider {
@@ -61,7 +62,7 @@ export async function syncPull(mappingId: string, opts: { releaseLock?: boolean 
 
   try {
     const provider = getProvider(mapping.provider);
-    const credentials = decryptCredentials(mapping.credentialsEnc);
+    const credentials = decryptCredentials(mapping.credentialsEnc, mapping.id);
     const columnMap = (mapping.columnMapping as ColumnMapping[]) || [];
 
     // Récupérer les colonnes LorIAx
@@ -248,7 +249,7 @@ export async function syncPush(mappingId: string): Promise<SyncResult> {
 
   try {
     const provider = getProvider(mapping.provider);
-    const credentials = decryptCredentials(mapping.credentialsEnc);
+    const credentials = decryptCredentials(mapping.credentialsEnc, mapping.id);
     const columnMap = (mapping.columnMapping as ColumnMapping[]) || [];
 
     // Colonnes LorIAx

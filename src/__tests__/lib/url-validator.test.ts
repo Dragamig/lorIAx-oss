@@ -316,3 +316,22 @@ describe("isPrivateUrl, IPv4 embarquée (NAT64, 6to4, SIIT)", () => {
     },
   );
 });
+
+describe("isCloudMetadataUrl, refusé même quand les adresses privées sont permises", () => {
+  it.each([
+    "http://169.254.169.254/",
+    "http://169.254.1.1/",
+    "http://[fd00:ec2::254]/",
+    "http://[fe80::1]/",
+    "http://[::ffff:169.254.169.254]/",
+    "http://100.100.100.200/",
+    "http://metadata.google.internal/",
+  ])("%s", (u) => {
+    expect(validateExternalUrl(u, { allowPrivateTargets: true })).not.toBeNull();
+  });
+  it("garde les services internes autorisés", () => {
+    for (const u of ["http://127.0.0.1:11434", "http://whisper:8000", "http://10.0.0.5/"]) {
+      expect(validateExternalUrl(u, { allowPrivateTargets: true })).toBeNull();
+    }
+  });
+});

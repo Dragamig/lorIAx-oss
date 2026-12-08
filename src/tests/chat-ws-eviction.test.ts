@@ -18,7 +18,7 @@ vi.mock("@/lib/db", () => {
     insert: vi.fn(() => self),
     values: vi.fn(() => self),
     returning: vi.fn(() =>
-      Promise.resolve([{ id: "m1", channelId: "c1", content: "salut", createdAt: new Date() }])
+      Promise.resolve([{ id: "m1", channelId: "11111111-1111-4111-8111-111111111111", content: "salut", createdAt: new Date() }])
     ),
   };
   return { db: self };
@@ -31,6 +31,11 @@ vi.mock("@/lib/chat/channel-access", () => ({
 }));
 const verifyWsToken = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/collab/auth-ws", () => ({ verifyWsToken }));
+vi.mock("@/lib/realtime/ws-revalidate", () => ({
+  revalidateIdentity: vi.fn(async () => null),
+  createPassCache: () => async () => null,
+  revalidateIntervalMs: () => 0,
+}));
 vi.mock("@/lib/chat/chat-notifications", () => ({ notifyChannelMembers: vi.fn(() => Promise.resolve()) }));
 vi.mock("@/lib/logger", () => ({ default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
@@ -70,7 +75,7 @@ describe("ChatServer : appartenance réelle et expulsion", () => {
     const server = new ChatServer();
     const a = await connect("u1", server);
     h.access = false;
-    await a.emit({ type: "message", channelId: "c1", content: "salut" });
+    await a.emit({ type: "message", channelId: "11111111-1111-4111-8111-111111111111", content: "salut" });
     expect(sent(a.ws).some((m) => m.type === "error" && m.code === 403)).toBe(true);
     expect(sent(a.ws).some((m) => m.type === "message")).toBe(false);
   });
@@ -79,26 +84,26 @@ describe("ChatServer : appartenance réelle et expulsion", () => {
     const server = new ChatServer();
     const a = await connect("u1", server);
     const b = await connect("u2", server);
-    await a.emit({ type: "message", channelId: "c1", content: "un" }); // a rejoint c1
-    await b.emit({ type: "message", channelId: "c1", content: "deux" }); // b rejoint c1
+    await a.emit({ type: "message", channelId: "11111111-1111-4111-8111-111111111111", content: "un" }); // a rejoint c1
+    await b.emit({ type: "message", channelId: "11111111-1111-4111-8111-111111111111", content: "deux" }); // b rejoint c1
     b.ws.send.mockClear();
 
     expect(h.evictor).toBeTypeOf("function");
-    h.evictor!("u2", ["c1"]);
+    h.evictor!("u2", ["11111111-1111-4111-8111-111111111111"]);
     h.access = false;
 
-    await a.emit({ type: "message", channelId: "c1", content: "trois" });
+    await a.emit({ type: "message", channelId: "11111111-1111-4111-8111-111111111111", content: "trois" });
     expect(sent(b.ws).some((m) => m.type === "message")).toBe(false);
   });
 
   it("l'expulsion invalide le cache d'appartenance (nouveau contrôle au message suivant)", async () => {
     const server = new ChatServer();
     const a = await connect("u1", server);
-    await a.emit({ type: "message", channelId: "c1", content: "un" });
-    h.evictor!("u1", ["c1"]);
+    await a.emit({ type: "message", channelId: "11111111-1111-4111-8111-111111111111", content: "un" });
+    h.evictor!("u1", ["11111111-1111-4111-8111-111111111111"]);
     h.access = false;
     a.ws.send.mockClear();
-    await a.emit({ type: "message", channelId: "c1", content: "deux" });
+    await a.emit({ type: "message", channelId: "11111111-1111-4111-8111-111111111111", content: "deux" });
     expect(sent(a.ws).some((m) => m.type === "error" && m.code === 403)).toBe(true);
   });
 });

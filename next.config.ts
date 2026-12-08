@@ -5,6 +5,7 @@ import type { NextConfig } from "next";
 import { withSerwist } from "@serwist/turbopack";
 import createNextIntlPlugin from "next-intl/plugin";
 import { frameHeaderRules } from "./src/lib/media/frame-policy";
+import { tokenReferrerRules } from "./src/lib/security/token-referrer";
 import { legacyStudioImageRedirect } from "./src/lib/media/legacy-redirects";
 
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
@@ -110,8 +111,21 @@ const nextConfig: NextConfig = {
           // CSP dynamique avec nonce gérée par le middleware (src/middleware.ts)
         ],
       },
+      // CSP de repli stricte pour les ressources statiques servies hors proxy
+      // (le matcher les exclut). Pas de sw.js : la CSP d'un service worker
+      // s'appliquerait à ses propres requêtes.
+      {
+        source: "/_next/static/:path*",
+        headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; frame-ancestors 'none'" }],
+      },
+      {
+        source: "/messages/:path*",
+        headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; frame-ancestors 'none'" }],
+      },
       // X-Frame-Options : DENY partout, SAMEORIGIN pour la lecture d'un média (aperçu PDF).
       ...frameHeaderRules(),
+      // no-referrer sur les URL à jeton, après la règle générale qu'il remplace.
+      ...tokenReferrerRules(),
       {
         /**
          * Le runtime de présentation est fait pour être encadré par nos propres

@@ -12,6 +12,8 @@ import {
 import { fitHistoryToBudget } from "./context-window";
 import { deriveTitle } from "./title";
 import { extractProposalIds, toStoredAssistant, wellFormed } from "./persist";
+import { guardHistoryForLocality, originPart } from "./locality-guard";
+import type { ProviderLocality } from "@/lib/ai/classification-policy";
 
 type Scope = { orgId: string; userId: string };
 
@@ -27,6 +29,8 @@ export type PreparedHistory = {
 export async function prepareHistory(
   scope: Scope,
   body: { conversationId: string | null; text: string },
+  /** Nature du fournisseur qui recevra l'historique (V14.2.3, R6). */
+  locality: ProviderLocality,
 ): Promise<PreparedHistory | null> {
   const userMessage: UIMessage = {
     id: randomUUID(),
@@ -44,7 +48,7 @@ export async function prepareHistory(
   } else {
     conversationId = randomUUID();
   }
-  const { kept } = fitHistoryToBudget([...history, userMessage]);
+  const { kept } = fitHistoryToBudget([...guardHistoryForLocality(history, locality), userMessage]);
   return { conversationId, isNew, userMessage, modelInput: kept };
 }
 
@@ -79,6 +83,8 @@ export async function persistAssistantReply(args: {
   responseMessage: UIMessage;
   outcome: Outcome;
   providerFailed: boolean;
+  /** Nature du fournisseur qui a produit la réponse : marque d'origine pour le rejeu. */
+  locality: ProviderLocality;
 }): Promise<void> {
   try {
     // Les identifiants de proposition sont lus sur les parties d'origine, avant troncature.
@@ -94,7 +100,7 @@ export async function persistAssistantReply(args: {
       ...args.scope,
       id: messageId,
       role: "assistant",
-      parts: stored.parts,
+      parts: [...stored.parts, originPart(args.locality)],
       status,
     });
     if (!written) return;

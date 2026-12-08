@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { designTemplates } from "@/lib/db/schema";
-import { eq, or, inArray } from "drizzle-orm";
+import { and, eq, or, inArray } from "drizzle-orm";
 import { requireOrgScoped, OrgScopeError } from "@/lib/auth/require-org-scoped";
 import { getAccessibleSpaceIds } from "@/lib/auth/check-access";
 import { canManageTemplateCategory, DESIGN_TEMPLATE_CATEGORY } from "@/lib/auth/rbac";
@@ -9,7 +9,8 @@ import { z } from "zod";
 import type { DesignDocument } from "@/components/editor/extensions/design-constants";
 
 // GET /api/studio/design-templates — liste des modèles de design accessibles
-// (globaux + ceux des espaces accessibles à l'utilisateur dans l'org courante).
+// (globaux de l'org courante, ceux de ses espaces accessibles, et les modèles
+// système livrés par l'application, visibles de toutes les organisations).
 // N'inclut PAS le `content` volumineux — juste de quoi alimenter le builder (T6).
 export async function GET(req: NextRequest) {
   try {
@@ -27,12 +28,18 @@ export async function GET(req: NextRequest) {
       })
       .from(designTemplates)
       .where(
-        accessibleIds.length > 0
-          ? or(
-              eq(designTemplates.isGlobal, true),
-              inArray(designTemplates.spaceId, accessibleIds)
-            )
-          : eq(designTemplates.isGlobal, true)
+        or(
+          eq(designTemplates.isSystem, true),
+          and(
+            eq(designTemplates.organizationId, ctx.orgId),
+            accessibleIds.length > 0
+              ? or(
+                  eq(designTemplates.isGlobal, true),
+                  inArray(designTemplates.spaceId, accessibleIds)
+                )
+              : eq(designTemplates.isGlobal, true)
+          )
+        )
       )
       .orderBy(designTemplates.name);
 
@@ -60,11 +67,11 @@ const createDesignTemplateSchema = z.object({
 });
 
 // POST /api/studio/design-templates — crée un modèle de design.
-// - isGlobal: true → un template GLOBAL est système (pas d'organization_id) : sa
-//   création exige un rôle GLOBAL, pas un simple admin d'org (sinon un admin
-//   pourrait publier un modèle visible/instanciable dans TOUTES les orgs). On
-//   gate donc comme la route sœur POST /api/templates, via
-//   canManageTemplateCategory sur la catégorie « design » (Studio).
+// - isGlobal: true → un template GLOBAL est partagé à toute l'organisation
+//   courante (organization_id posé), jamais entre organisations. Sa création
+//   exige canManageTemplateCategory sur la catégorie « design » (Studio),
+//   comme la route sœur POST /api/templates. Les modèles système
+//   (is_system) ne se créent pas par l'API.
 // - sinon → un spaceId VALIDE (membre, permission éditeur) est requis, car le
 //   siloing de instantiateDesignTemplate rend inaccessible un template d'espace
 //   sans spaceId cohérent.
@@ -91,10 +98,8 @@ export async function POST(req: NextRequest) {
     let scopedSpaceId: string | null = null;
 
     if (isGlobal) {
-      // Modèle GLOBAL (système, cross-org) : rôle global requis. Un template de
-      // design relève de la catégorie « design » → super_admin/admin OU badge
-      // template_graphic_editor (cf. canManageTemplateCategory). Un simple
-      // admin d'org NE suffit PAS.
+      // Modèle GLOBAL (toute l'organisation courante) : super_admin/admin OU
+      // badge template_graphic_editor (cf. canManageTemplateCategory).
       if (
         !canManageTemplateCategory(
           ctx.user.globalRole,
@@ -133,6 +138,7 @@ export async function POST(req: NextRequest) {
         content: content as unknown as DesignDocument,
         variables,
         isGlobal: isGlobal ?? false,
+        organizationId: ctx.orgId,
         spaceId: scopedSpaceId,
         createdBy: ctx.user.id,
       })

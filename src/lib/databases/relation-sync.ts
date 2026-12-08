@@ -11,6 +11,7 @@ import { userDatabaseColumns } from "@/lib/db/schema";
 import type { DbExecutor } from "./row-writes";
 import { setRowChangeContext, type RowChangeContext } from "./row-change-context";
 
+import logger from "@/lib/logger";
 export interface PairedRelationColumn {
   columnId: string;
   targetDatabaseId: string;
@@ -88,7 +89,7 @@ export async function validatedPairedColumns(
   const out: PairedRelationColumn[] = [];
   for (const pc of candidates) {
     if (!UUID_RE.test(pc.targetDatabaseId) || !UUID_RE.test(pc.inverseColumnId)) {
-      console.warn(`[relation-sync] paire ignorée (identifiants invalides) colonne ${pc.columnId}`);
+      logger.warn({ columnId: pc.columnId }, "[relation-sync] paire ignorée (identifiants invalides)");
       continue;
     }
     const res = await tx.execute(sql`
@@ -109,8 +110,9 @@ export async function validatedPairedColumns(
     const rows = (Array.isArray(res) ? res : (res as { rows: unknown[] }).rows) as unknown[];
     if (rows.length > 0) out.push(pc);
     else {
-      console.warn(
-        `[relation-sync] paire ignorée (réciprocité non vérifiée) colonne ${pc.columnId} vers base ${pc.targetDatabaseId}`
+      logger.warn(
+        { columnId: pc.columnId, targetDatabaseId: pc.targetDatabaseId },
+        "[relation-sync] paire ignorée (réciprocité non vérifiée)",
       );
     }
   }

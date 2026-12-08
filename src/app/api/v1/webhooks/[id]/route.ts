@@ -127,7 +127,18 @@ export async function PATCH(
         eq(webhooks.organizationId, auth.user.orgId)
       )
     )
-    .returning();
+    .returning({
+      id: webhooks.id,
+      userId: webhooks.userId,
+      spaceId: webhooks.spaceId,
+      url: webhooks.url,
+      events: webhooks.events,
+      active: webhooks.active,
+      failureCount: webhooks.failureCount,
+      createdAt: webhooks.createdAt,
+      updatedAt: webhooks.updatedAt,
+      organizationId: webhooks.organizationId,
+    });
 
   if (!updated) return apiError("Webhook introuvable", 404);
 

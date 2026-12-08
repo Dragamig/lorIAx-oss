@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { buildContentDisposition } from "@/lib/media/content-disposition";
 import { db } from "@/lib/db";
 import { eq, asc } from "drizzle-orm";
 import {
@@ -156,7 +157,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       status: 200,
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="${fileName}"`,
+        "Content-Disposition": buildContentDisposition(fileName, false),
         "Cache-Control": "no-store",
       },
     });
@@ -168,7 +169,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     status: 200,
     headers: {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": `attachment; filename="${fileName}"`,
+      "Content-Disposition": buildContentDisposition(fileName, false),
       "Cache-Control": "no-store",
     },
   });

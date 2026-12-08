@@ -7,6 +7,10 @@ import { uploadFile, deleteFile, s3Client, BUCKET } from "@/lib/storage/s3";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import sharp from "sharp";
 import logger from "@/lib/logger";
+import { rejectOversizedBody } from "@/lib/http/body-limit";
+import { limitUserRoute } from "@/lib/http/route-rate-limit";
+import { RATE_LIMITS } from "@/lib/rate-limit";
+import { scanUpload } from "@/lib/security/clamav";
 
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_SIZE = 2 * 1024 * 1024; // 2 Mo
@@ -58,6 +62,10 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    const limited = await limitUserRoute("upload", user.id, RATE_LIMITS.upload);
+    if (limited) return limited;
+    const oversized = rejectOversizedBody(request, MAX_SIZE);
+    if (oversized) return oversized;
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
 
@@ -82,6 +90,8 @@ export async function POST(request: NextRequest) {
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
+    const scan = await scanUpload(buffer, { userId: user.id, fileName: file.name, source: "user-avatar" });
+    if (!scan.ok) return NextResponse.json({ error: scan.error }, { status: scan.status });
 
     // Crop si cropData fourni
     const cropDataStr = formData.get("cropData") as string | null;

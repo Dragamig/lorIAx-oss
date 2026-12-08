@@ -96,11 +96,13 @@ describe("layout admin IA", () => {
     h.pathname = "/admin/ai/cinder";
   });
 
-  it("Services auto-hébergés : visible au super_admin seulement, onze autres liens conservés", () => {
+  it("Services auto-hébergés, historique et quotas : visibles au super_admin seulement, neuf autres liens conservés", () => {
     h.role = "admin";
     renderLayout();
     const nav = screen.getByRole("navigation", { name: "Menu de l'administration IA" });
     expect(within(nav).queryByRole("link", { name: "Services auto-hébergés" })).toBeNull();
-    expect(within(nav).getAllByRole("link").filter((l) => l.getAttribute("href")?.startsWith("/admin/ai")).length).toBe(11);
+    expect(within(nav).queryByRole("link", { name: "Historique" })).toBeNull();
+    expect(within(nav).queryByRole("link", { name: "Quotas" })).toBeNull();
+    expect(within(nav).getAllByRole("link").filter((l) => l.getAttribute("href")?.startsWith("/admin/ai")).length).toBe(9);
   });
 });

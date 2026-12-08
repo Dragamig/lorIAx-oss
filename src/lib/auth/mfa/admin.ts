@@ -3,6 +3,9 @@ import { organizationMembers } from "@/lib/db/schema-org";
 import { db } from "@/lib/db";
 import { mfaBackupCodes, mfaFactors, users } from "@/lib/db/schema";
 import { auditSecurity } from "@/lib/audit/security-events";
+import { sendEmail } from "@/lib/email/send";
+import { mfaResetByAdminEmail } from "@/lib/email/templates/mfa-enrollment";
+import logger from "@/lib/logger";
 
 /** Rôle global d'un compte, ou null s'il n'existe pas. */
 export async function findUserRole(userId: string): Promise<string | null> {
@@ -58,4 +61,16 @@ export async function findUnmanagedOrgIds(actorId: string, targetId: string): Pr
     actorRows.filter((r) => r.role === "owner" || r.role === "admin").map((r) => r.orgId),
   );
   return targetRows.map((r) => r.orgId).filter((id) => !managed.has(id));
+}
+
+/** Prévient le titulaire que son MFA a été réinitialisée par un admin (sans bloquer l'opération). */
+export async function notifyMfaReset(userId: string): Promise<void> {
+  try {
+    const [row] = await db.select({ email: users.email, name: users.name }).from(users).where(eq(users.id, userId)).limit(1);
+    if (!row?.email) return;
+    const tpl = mfaResetByAdminEmail({ userName: row.name || row.email });
+    await sendEmail({ to: row.email, subject: tpl.subject, html: tpl.html, text: tpl.text });
+  } catch (err) {
+    logger.warn({ err }, "[mfa] notification de réinitialisation non envoyée");
+  }
 }

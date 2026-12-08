@@ -3,7 +3,8 @@
  * Set REDIS_URL in env to enable Redis backend for multi-instance deployments.
  */
 
-import { createHash } from "crypto";
+import { clientIpFromHeaders } from "@/lib/client-ip";
+import { legacyFingerprint, logFingerprint } from "@/lib/log/fingerprint";
 
 import logger from "@/lib/logger";
 
@@ -12,7 +13,7 @@ interface RateLimitEntry {
   resetAt: number;
 }
 
-interface RateLimitConfig {
+export interface RateLimitConfig {
   /** Maximum number of requests in the window */
   maxRequests: number;
   /** Window duration in milliseconds */
@@ -224,6 +225,46 @@ export async function checkRateLimitAsync(
   identifier: string,
   config: RateLimitConfig
 ): Promise<RateLimitResult> {
+  const result = await checkRateLimitAsyncInner(identifier, config);
+  if (!result.success) logQuotaExceeded(identifier);
+  return result;
+}
+
+const QUOTA_LOG_WINDOW_MS = 60_000;
+const QUOTA_LOG_MAX_KEYS = 1_000;
+const quotaLogged = new Map<string, number>();
+
+/**
+ * Journal des dépassements de quota (ASVS V16.3.3) : une ligne structurée par famille de
+ * clé et par minute au plus. L'identifiant (qui peut contenir une adresse ou une
+ * adresse électronique) n'est jamais écrit : seulement sa famille (texte avant le
+ * premier `:`) et son empreinte.
+ */
+function logQuotaExceeded(identifier: string): void {
+  try {
+    const family = identifier.split(":")[0].slice(0, 40);
+    const now = Date.now();
+    if (quotaLogged.size >= QUOTA_LOG_MAX_KEYS) {
+      for (const [k, t] of quotaLogged) if (now - t >= QUOTA_LOG_WINDOW_MS) quotaLogged.delete(k);
+      if (quotaLogged.size >= QUOTA_LOG_MAX_KEYS) return;
+    }
+    const last = quotaLogged.get(family);
+    if (last !== undefined && now - last < QUOTA_LOG_WINDOW_MS) return;
+    quotaLogged.set(family, now);
+    logger.warn(
+      { event: "quota_exceeded", family, keyHash: logFingerprint(identifier), outcome: "denied" },
+      "[rate-limit] quota dépassé : %s",
+      family,
+    );
+  } catch {
+    // La journalisation ne doit jamais faire échouer la requête.
+  }
+}
+
+async function checkRateLimitAsyncInner(
+  identifier: string,
+  config: RateLimitConfig
+): Promise<RateLimitResult> {
   const backend = await getRedisBackend();
   if (backend) {
     try {
@@ -332,6 +373,10 @@ export async function resetQuota(
 
 /** Rate limit presets */
 export const RATE_LIMITS = {
+  /** Émission de jetons WebSocket : 30 par minute et par utilisateur (une reconnexion en émet un) */
+  wsToken: { maxRequests: 30, windowMs: 60 * 1000 },
+  /** Jeton LiveKit pour un utilisateur connecté : 30 par minute et par utilisateur */
+  meetToken: { maxRequests: 30, windowMs: 60 * 1000 },
   /** Login/Register: 10 attempts per 15 minutes */
   auth: { maxRequests: 10, windowMs: 15 * 60 * 1000 },
   /** Search: 60 requests per minute */
@@ -362,6 +407,17 @@ export const RATE_LIMITS = {
   mediaMultipartSign: { maxRequests: 120, windowMs: 60 * 1000 },
   /** Signalement de bug vers GitHub : 5 par heure et par utilisateur */
   bugReport: { maxRequests: 5, windowMs: 60 * 60 * 1000 },
+  /**
+   * Import en lot de la médiathèque (`POST /api/media`, un appel par fichier,
+   * concurrence 3) : seau distinct de `upload` pour ne pas bloquer l'avatar ni
+   * les autres voies. 300 par minute (5 par seconde) laisse passer un import
+   * de plusieurs centaines de fichiers, la file reprenant sur 429.
+   */
+  mediaUpload: { maxRequests: 300, windowMs: 60 * 1000 },
+  /** Téléversements (toutes routes hors médiathèque API v1) : 30 par minute et par utilisateur */
+  upload: { maxRequests: 30, windowMs: 60 * 1000 },
+  /** Proxy de données externes : 30 par minute et par utilisateur */
+  dataProxy: { maxRequests: 30, windowMs: 60 * 1000 },
   /** Meet: 20 requests per minute */
   meet: { maxRequests: 20, windowMs: 60 * 1000 },
 } as const;
@@ -421,7 +477,9 @@ export const AUTH_IP_TIERS = [
  * compteur partagé et dans les journaux.
  */
 export function authIdentityBucket(value: string): string {
-  return createHash("sha256").update(value).digest("hex").slice(0, 32);
+  // Forme non salée conservée : clé de quota, comparée seulement à elle-même. Les
+  // journaux utilisent `logFingerprint` (HMAC à clé), jamais cette valeur.
+  return legacyFingerprint(value);
 }
 
 /**
@@ -434,13 +492,6 @@ export function authIdentityBucket(value: string): string {
 export function ipKeyPart(ip: string | null): string {
   return ip ? `ip:${ip}` : "noip";
 }
-
-/**
- * Number of trusted reverse proxies in front of the app.
- * In a typical setup (nginx → app), this is 1.
- * The rightmost IP in x-forwarded-for added by the trusted proxy is used.
- */
-const TRUSTED_PROXY_COUNT = parseInt(process.env.TRUSTED_PROXY_COUNT || "1", 10);
 
 /**
  * Valeur rendue par `getClientIp` quand aucune adresse n'a pu être déterminée.
@@ -472,14 +523,7 @@ export const UNKNOWN_CLIENT_IP = "unknown";
  * `getClientIpOrNull` et la note de `UNKNOWN_CLIENT_IP`.
  */
 export function getClientIp(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const ips = forwarded.split(",").map((ip) => ip.trim());
-    // The last N IPs are added by trusted proxies; the client IP is right before them
-    const clientIndex = Math.max(0, ips.length - TRUSTED_PROXY_COUNT);
-    return ips[clientIndex] || UNKNOWN_CLIENT_IP;
-  }
-  return UNKNOWN_CLIENT_IP;
+  return clientIpFromHeaders(request.headers) ?? UNKNOWN_CLIENT_IP;
 }
 
 /**

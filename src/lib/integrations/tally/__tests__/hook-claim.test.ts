@@ -24,7 +24,7 @@ vi.mock("@/lib/db", () => {
     from: () => self,
     where: () => self,
     set: () => self,
-    limit: async () => [{ id: "a1", enabled: true, triggerType: "webhook_inbound", triggerConfig: { token: "t" }, spaceId: null, databaseId: "d" }],
+    limit: async () => [{ id: "a1", enabled: true, triggerType: "webhook_inbound", triggerConfig: { token: "t", secret: "s3cret" }, spaceId: null, databaseId: "d" }],
     then: (res: (v: unknown) => void) => res([]),
   };
   return { db: { select: () => self, update: () => self } };
@@ -33,7 +33,7 @@ vi.mock("@/lib/db", () => {
 import { POST } from "@/app/api/automations/hook/[token]/route";
 
 const TOKEN = "a".repeat(48);
-const post = (body: unknown) => POST(new Request("http://x", { method: "POST", body: JSON.stringify(body) }), { params: Promise.resolve({ token: TOKEN }) });
+const post = (body: unknown) => POST(new Request("http://x", { method: "POST", headers: { "x-webhook-secret": "s3cret" }, body: JSON.stringify(body) }), { params: Promise.resolve({ token: TOKEN }) });
 const tally = { eventType: "FORM_RESPONSE", data: { responseId: "r1" } };
 
 beforeEach(() => {

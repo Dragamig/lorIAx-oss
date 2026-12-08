@@ -22,6 +22,7 @@ vi.mock("@/lib/db", () => {
     from: vi.fn(() => self),
     where: vi.fn(() => self),
     limit: vi.fn(() => Promise.resolve(dbState.rows[dbState.call - 1] ?? [])),
+    returning: vi.fn(() => Promise.resolve([{ id: "claimed" }])),
     update: vi.fn(() => self),
     set: vi.fn((values: Record<string, unknown>) => {
       dbState.updates.push(values);
@@ -71,9 +72,9 @@ describe("POST /api/auth/reset-password", () => {
     );
     expect(res.status).toBe(200);
 
-    const userUpdate = dbState.updates[0];
+    const userUpdate = dbState.updates.find((u) => "passwordHash" in u)!;
     expect(userUpdate).toBeDefined();
-    expect(userUpdate.passwordHash).toBe("$2a$12$nouveau");
+    expect(userUpdate.passwordHash).toBe("$sha256-bcrypt$$2a$12$nouveau");
     expect(userUpdate.tokenInvalidatedAt).toBeInstanceOf(Date);
     expect((userUpdate.tokenInvalidatedAt as Date).getTime()).toBeGreaterThanOrEqual(before);
   });

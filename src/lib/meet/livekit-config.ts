@@ -1,6 +1,33 @@
 import { db } from "@/lib/db";
 import { systemSettings } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
+import { decryptIfEncrypted } from "@/lib/crypto";
+import { settingSecretContext } from "@/lib/crypto-format";
+import logger from "@/lib/logger";
+
+/**
+ * Secret stocké : chiffré au repos (item 30), en clair tant que le stock n'est pas
+ * converti. `field` est le nom du champ dans `system_settings.livekit` (contexte AAD).
+ */
+export function readStoredSecret(value: string | undefined, field: string): string | undefined {
+  return value ? decryptIfEncrypted(value, settingSecretContext("livekit", field)) : undefined;
+}
+
+/**
+ * Lecture tolérante : un secret illisible (clé de chiffrement changée sans clé
+ * précédente) est journalisé en erreur, sans la valeur, et rendu absent.
+ */
+function readStoredSecretOrLog(value: string | undefined, field: string): string | undefined {
+  try {
+    return readStoredSecret(value, field);
+  } catch (err) {
+    logger.error(
+      { field, errorMessage: err instanceof Error ? err.message : "erreur inconnue" },
+      "[livekit] Secret stocké illisible (clé de chiffrement), identifiant considéré absent",
+    );
+    return undefined;
+  }
+}
 
 const DEFAULT_LIVEKIT_URL = "ws://localhost:7880";
 
@@ -35,18 +62,22 @@ export async function getLiveKitConfig(): Promise<LiveKitConfig> {
           process.env.LIVEKIT_URL ||
           DEFAULT_LIVEKIT_URL,
         livekitApiKey:
-          stored.livekitApiKey ||
+          readStoredSecretOrLog(stored.livekitApiKey, "livekitApiKey") ||
           process.env.LIVEKIT_API_KEY,
         livekitApiSecret:
-          stored.livekitApiSecret ||
+          readStoredSecretOrLog(stored.livekitApiSecret, "livekitApiSecret") ||
           process.env.LIVEKIT_API_SECRET,
         livekitEgressPath:
           stored.livekitEgressPath ||
           process.env.LIVEKIT_EGRESS_PATH,
       };
     }
-  } catch {
-    // DB not available — fallback to env
+  } catch (err) {
+    // Base indisponible : repli sur l'environnement (journalisé, sans secret).
+    logger.warn(
+      { errorMessage: err instanceof Error ? err.message : "erreur inconnue" },
+      "[livekit] Configuration stockée illisible, repli sur l'environnement",
+    );
   }
 
   return {

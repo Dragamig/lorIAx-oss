@@ -20,6 +20,7 @@ import { randomUUID } from "node:crypto";
 import { recordIfRealSpace } from "@/lib/onboarding/progress";
 import { z } from "zod";
 
+import logger from "@/lib/logger";
 export async function GET(request: NextRequest) {
   const spaceId = request.nextUrl.searchParams.get("spaceId");
   if (!spaceId) return NextResponse.json({ error: "spaceId requis" }, { status: 400 });
@@ -106,7 +107,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(created, { status: 201 });
   } catch (err) {
     if (err instanceof PresentationStorageError) {
-      console.error("[presentations/POST] Erreur S3 :", err.cause);
+      logger.error({ err: err.cause }, "[presentations/POST] Erreur S3 :");
       return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });
     }
     throw err;
@@ -162,7 +163,7 @@ async function createFromTemplate({
   try {
     ({ slideCount } = await cloneTemplatePayload(template, newId, newTitle));
   } catch (err) {
-    console.error("[presentations/POST] Erreur S3 (modèle) :", err);
+    logger.error({ err }, "[presentations/POST] Erreur S3 (modèle) :");
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });
   }
 

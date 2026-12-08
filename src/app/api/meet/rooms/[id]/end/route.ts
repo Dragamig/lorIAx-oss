@@ -209,7 +209,7 @@ async function runPipeline(
           // le transcript. Résolue une fois, hors de la boucle de reprise.
           const orgId = await orgIdForSpace(spaceId);
           summary = await withRetry(
-            () => summarizeMeeting(transcriptText, title, orgId),
+            () => summarizeMeeting(transcriptText, title, orgId, spaceId),
             "Summarization",
             meetingId,
           );

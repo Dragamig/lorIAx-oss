@@ -9,6 +9,7 @@ import {
   timestamp,
   jsonb,
   pgEnum,
+  index,
   decimal,
 } from "drizzle-orm/pg-core";
 import { users } from "./schema";
@@ -77,7 +78,10 @@ export const aiUsageLogs = pgTable("ai_usage_logs", {
   requestBody: text("request_body"),
   responseBody: text("response_body"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => [
+  // Purge de rétention par plage de dates (migration manuelle 0088).
+  index("ai_usage_logs_created_at_idx").on(table.createdAt),
+]);
 
 export const aiPrompts = pgTable("ai_prompts", {
   id: uuid("id").primaryKey().defaultRandom(),

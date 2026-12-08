@@ -12,7 +12,6 @@ import {
   canViewDocument,
   canEditDocument,
   canViewByClassification,
-  canAdminSpace,
   hasGlobalRole,
   canCrossOrgBoundary,
 } from "@/lib/auth/rbac";
@@ -360,8 +359,8 @@ export async function checkDocumentDeclassifyAccess(
   docSpaceId: string,
   docId: string
 ): Promise<boolean> {
-  if (isGlobalAdmin(user)) return true;
-
+  // No global-role shortcut: getSpacePermission below already gives "admin"
+  // to super_admin and to an admin who belongs to the space's organisation.
   const [space] = await db
     .select({ ownerUserId: spaces.ownerUserId })
     .from(spaces)
@@ -675,34 +674,9 @@ export async function getAccessibleSpaceIds(
 }
 
 /**
- * Returns true if user is admin or super_admin (full access).
+ * Returns true if user is admin or super_admin. NO organisation check: never
+ * use it to lift a filter; use isOrgAdministrator (src/lib/auth/org-admin.ts).
  */
 export function isGlobalAdmin(user: SessionUser): boolean {
   return user.globalRole === "admin" || user.globalRole === "super_admin";
-}
-
-/**
- * Check if a user can view a space based on its classification.
- * Secret spaces are only visible to space admins, owners and global admins.
- *
- * ATTENTION : aucun appelant au 2026-08-20. Cette fonction n'applique AUCUN
- * filtre d'organisation et rend `true` à tout admin global, y compris hors de
- * son organisation. Ne pas la rebrancher telle quelle : passer par
- * `checkSpaceReadAccess`, qui fait le contrôle d'organisation.
- */
-export async function canViewSpace(
-  user: SessionUser,
-  spaceId: string,
-  spaceClassification: ClassificationLevel,
-  ownerUserId: string | null
-): Promise<boolean> {
-  if (isGlobalAdmin(user)) return true;
-  if (ownerUserId === user.id) return true;
-
-  if (spaceClassification === "secret") {
-    const spacePerm = await getSpacePermission(user.id, spaceId);
-    return canAdminSpace(user.globalRole, spacePerm);
-  }
-
-  return true;
 }

@@ -11,7 +11,7 @@ import { createWriteStream, chmodSync, rmSync, mkdtempSync, writeFileSync } from
 import { filterRestoreToc } from "@/lib/backup/restore-toc";
 import { tmpdir } from "os";
 import { join } from "path";
-import bcrypt from "bcryptjs";
+import { hashPassword, verifyPassword } from "@/lib/auth/password-hash";
 import { auditLog } from "@/lib/audit/log";
 import { getClientIp } from "@/lib/rate-limit";
 import { Readable } from "stream";
@@ -19,7 +19,10 @@ import { pipeline } from "stream/promises";
 import { safeErrorResponse } from "@/lib/api/safe-error";
 import { parseJson } from "@/lib/api/parse-json";
 import { z } from "zod";
+import { pgToolEnv, resolveDatabaseUrl } from "@/lib/db/connection";
+import { getRestoreLimiter } from "@/lib/concurrency/task-limiter";
 
+import logger from "@/lib/logger";
 const restoreSchema = z
   .object({ jobId: z.string().uuid(), confirmPassword: z.string().min(1).max(1000) })
   .strict();
@@ -58,7 +61,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Utilisateur non trouvé" }, { status: 400 });
   }
 
-  const isValid = await bcrypt.compare(confirmPassword, dbUser.passwordHash);
+  const isValid = await verifyPassword(confirmPassword, dbUser.passwordHash);
   if (!isValid) {
     return NextResponse.json({ error: "Mot de passe incorrect" }, { status: 403 });
   }
@@ -85,9 +88,25 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // One restore at a time: pg_restore --clean on concurrent runs would
+  // interleave drops and loads (ASVS V15.2.2).
+  const releaseRestore = getRestoreLimiter().tryAcquire();
+  if (!releaseRestore) {
+    return NextResponse.json(
+      { error: "Une restauration est déjà en cours, réessayer à la fin de celle-ci" },
+      { status: 409 }
+    );
+  }
+
   // Create isolated temp directory with restricted permissions (0o700: rwx------)
-  const tempDir = mkdtempSync(join(tmpdir(), "loriax-restore-"));
-  chmodSync(tempDir, 0o700);
+  let tempDir: string;
+  try {
+    tempDir = mkdtempSync(join(tmpdir(), "loriax-restore-"));
+    chmodSync(tempDir, 0o700);
+  } catch (err) {
+    releaseRestore();
+    return safeErrorResponse(err, { context: "backup-restore" });
+  }
   const tmpFile = join(tempDir, `${job.id}.dump`);
 
   try {
@@ -109,7 +128,8 @@ export async function POST(request: NextRequest) {
     await pipeline(nodeStream, writeStream);
 
     // Run pg_restore
-    const databaseUrl = process.env.DATABASE_URL;
+    // pg_restore --clean drops and recreates objects: migration role.
+    const databaseUrl = resolveDatabaseUrl("migration");
     if (!databaseUrl) {
       throw new Error("DATABASE_URL non définie");
     }
@@ -132,8 +152,9 @@ export async function POST(request: NextRequest) {
     }
     const { list, ignored } = filterRestoreToc(toc);
     if (ignored.length > 0) {
-      console.warn(
-        `[backup.restore] ${ignored.length} entrée(s) de tables retirées ignorée(s) pour ${job.id}`,
+      logger.warn(
+        { jobId: job.id, ignoredCount: ignored.length },
+        "[backup.restore] entrées de tables retirées ignorées",
       );
     }
     const listFile = join(tempDir, "restore.list");
@@ -149,6 +170,7 @@ export async function POST(request: NextRequest) {
       tmpFile,
     ], {
       stdio: ["ignore", "pipe", "pipe"],
+      env: pgToolEnv() as NodeJS.ProcessEnv,
     });
 
     let stderr = "";
@@ -180,6 +202,7 @@ export async function POST(request: NextRequest) {
   } catch (err) {
     return safeErrorResponse(err, { context: "backup-restore" });
   } finally {
+    releaseRestore();
     try {
       rmSync(tempDir, { recursive: true, force: true });
     } catch {

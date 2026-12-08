@@ -122,7 +122,7 @@ function uploadRequest(contenu: BlobPart, nom: string, type: string) {
   const fd = new FormData();
   fd.append("file", new File([contenu], nom, { type }));
   fd.append("name", nom);
-  return new NextRequest("http://localhost/api/studio/images", { method: "POST", body: fd });
+  return new NextRequest("http://localhost/api/studio/images", { method: "POST", body: fd, headers: { "content-length": "1000" } });
 }
 
 beforeEach(() => {

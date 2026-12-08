@@ -1,11 +1,13 @@
+import { encrypt } from "@/lib/crypto";
+import { secretContext } from "@/lib/crypto-format";
 import { db } from "@/lib/db";
 import { webhooks, spaces } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { authenticateApiRequest, requireScope } from "@/lib/api/auth-api";
 import { apiSuccess, apiError } from "@/lib/api/response";
-import { checkSpaceReadAccess } from "@/lib/auth/check-access";
+import { checkSpaceReadAccess, isGlobalAdmin } from "@/lib/auth/check-access";
 import { z } from "zod";
-import { randomBytes } from "crypto";
+import { randomBytes, randomUUID } from "crypto";
 import { externalUrlSchema } from "@/lib/security/url-schema";
 
 const WEBHOOK_EVENTS = [
@@ -103,6 +105,12 @@ export async function POST(request: Request) {
     return apiError("Limite de 20 webhooks atteinte", 400);
   }
 
+  // Sans espace, le webhook reçoit les événements de toute l'organisation :
+  // réservé aux administrateurs. Les autres ciblent un espace qu'ils lisent.
+  if (!parsed.data.spaceId && !isGlobalAdmin(auth.user as never)) {
+    return apiError("Un webhook sans espace est réservé aux administrateurs", 403);
+  }
+
   // Si un espace est ciblé, il doit appartenir à l'org de la clé API
   // (anti-fuite : pas de webhook exfiltrant les événements d'un autre tenant).
   if (parsed.data.spaceId) {
@@ -125,6 +133,7 @@ export async function POST(request: Request) {
 
   const secret = randomBytes(32).toString("hex");
 
+  const webhookId = randomUUID();
   const [created] = await db
     .insert(webhooks)
     .values({
@@ -137,9 +146,22 @@ export async function POST(request: Request) {
       // rattaché à l'organisation de son créateur, et rien ne permet d'en
       // déclarer une autre depuis le corps de la requête.
       organizationId: auth.user.orgId,
-      secret,
+      // Chiffré au repos (item 30) : la signature HMAC exige de relire le clair.
+      id: webhookId,
+      secret: encrypt(secret, secretContext("webhooks", "secret", webhookId)),
     })
-    .returning();
+    .returning({
+      id: webhooks.id,
+      userId: webhooks.userId,
+      spaceId: webhooks.spaceId,
+      url: webhooks.url,
+      events: webhooks.events,
+      active: webhooks.active,
+      failureCount: webhooks.failureCount,
+      createdAt: webhooks.createdAt,
+      updatedAt: webhooks.updatedAt,
+      organizationId: webhooks.organizationId,
+    });
 
   return apiSuccess(
     {

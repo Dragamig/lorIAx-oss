@@ -3,6 +3,7 @@
 import { useEffect, useRef, useCallback, useState } from "react";
 import { useSession } from "next-auth/react";
 import type { SessionUser } from "@/types";
+import { createTypingThrottle, isFinalWsClose, shouldRetryAuthClose, reconnectDelayMs } from "@/lib/realtime/ws-client";
 
 export interface ChatMessage {
   id: string;
@@ -29,6 +30,7 @@ export function useChatWs({ onMessage, onTyping }: UseChatWsOptions) {
   const { data: session, status } = useSession();
   const ws = useRef<WebSocket | null>(null);
   const [connected, setConnected] = useState(false);
+  const typingOk = useRef(createTypingThrottle());
 
   // Refs pour les callbacks afin d'éviter de recréer le socket à chaque render
   const onMessageRef = useRef(onMessage);
@@ -48,11 +50,30 @@ export function useChatWs({ onMessage, onTyping }: UseChatWsOptions) {
 
     let socket: WebSocket | null = null;
     let cancelled = false;
+    let attempt = 0;
+    let authRetried = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+    function scheduleReconnect() {
+      if (cancelled) return;
+      retryTimer = setTimeout(() => { void connect(); }, reconnectDelayMs(attempt++));
+    }
 
     async function connect() {
       // Obtenir un jeton JWT court-vécu pour l'auth WebSocket
-      const res = await fetch("/api/auth/ws-token");
-      if (!res.ok || cancelled) return;
+      let res: Response;
+      try {
+        res = await fetch("/api/auth/ws-token?aud=chat");
+      } catch {
+        scheduleReconnect();
+        return;
+      }
+      if (cancelled) return;
+      if (!res.ok) {
+        // 401/403 : session invalide, inutile de réessayer
+        if (res.status >= 500) scheduleReconnect();
+        return;
+      }
 
       const { token } = await res.json() as { token: string };
       if (!token || cancelled) return;
@@ -61,6 +82,7 @@ export function useChatWs({ onMessage, onTyping }: UseChatWsOptions) {
       socket = new WebSocket(`${protocol}://${window.location.host}/ws/chat`);
       ws.current = socket;
 
+      let authed = false;
       socket.onopen = () => {
         socket!.send(JSON.stringify({ type: "auth", token }));
       };
@@ -69,6 +91,9 @@ export function useChatWs({ onMessage, onTyping }: UseChatWsOptions) {
         try {
           const data = JSON.parse(event.data as string) as Record<string, unknown>;
           if (data.type === "auth_ok") {
+            attempt = 0;
+            authed = true;
+            authRetried = false;
             setConnected(true);
           } else if (data.type === "message") {
             onMessageRef.current(data as unknown as ChatMessage);
@@ -80,10 +105,17 @@ export function useChatWs({ onMessage, onTyping }: UseChatWsOptions) {
         }
       };
 
-      socket.onclose = () => {
+      socket.onclose = (event) => {
         if (ws.current === socket) {  // guard : ignorer la fermeture d'un ancien socket
           setConnected(false);
           ws.current = null;
+          if (shouldRetryAuthClose(event.code, authed, authRetried)) {
+            authRetried = true;
+            void connect();
+            return;
+          }
+          // Fermeture d'authentification ou de révocation : pas de reconnexion.
+          if (!isFinalWsClose(event.code)) scheduleReconnect();
         }
       };
     }
@@ -92,6 +124,7 @@ export function useChatWs({ onMessage, onTyping }: UseChatWsOptions) {
 
     return () => {
       cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
       if (socket) {
         // Fermer un socket encore en CONNECTING déclenche le warning navigateur
         // « WebSocket is closed before the connection is established ». On diffère
@@ -115,6 +148,7 @@ export function useChatWs({ onMessage, onTyping }: UseChatWsOptions) {
   }, []);
 
   const sendTyping = useCallback((channelId: string) => {
+    if (!typingOk.current(channelId)) return;
     if (ws.current?.readyState === WebSocket.OPEN) {
       ws.current.send(JSON.stringify({ type: "typing", channelId }));
     }

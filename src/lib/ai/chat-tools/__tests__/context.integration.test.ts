@@ -48,7 +48,7 @@ describe.skipIf(!URL)("requireDatabaseAccess sans contexte de requête", () => {
   const OTHER_SPACE = randomUUID();
   const DB_OK = randomUUID();
   const DB_OTHER = randomUUID();
-  const ctx = { user: { id: randomUUID() } as unknown as SessionUser, orgId: ORG, spaceIds: [], admin: false } as ChatToolContext;
+  const ctx = { user: { id: randomUUID() } as unknown as SessionUser, orgId: ORG, spaceIds: [], admin: false, locality: "local" } as ChatToolContext;
 
   beforeAll(async () => {
     const f = await setupRowHistoryFixture(URL!, "rh_ai_ctx_guard");

@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { aiPromptVersions } from "@/lib/db/schema-ai";
 import { eq, desc, sql } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
-import { hasGlobalRole } from "@/lib/auth/rbac";
+import { hasGlobalRole, INSTANCE_ADMIN_ONLY_MESSAGE } from "@/lib/auth/rbac";
 import { parseJson } from "@/lib/api/parse-json";
 import { z } from "zod";
 
@@ -53,8 +53,8 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const user = await getSessionUser();
-  if (!user || !hasGlobalRole(user.globalRole, "admin")) {
-    return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
+  if (!user || !hasGlobalRole(user.globalRole, "super_admin")) {
+    return NextResponse.json({ error: INSTANCE_ADMIN_ONLY_MESSAGE }, { status: 403 });
   }
 
   const { id } = await params;
@@ -109,8 +109,8 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const user = await getSessionUser();
-  if (!user || !hasGlobalRole(user.globalRole, "admin")) {
-    return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
+  if (!user || !hasGlobalRole(user.globalRole, "super_admin")) {
+    return NextResponse.json({ error: INSTANCE_ADMIN_ONLY_MESSAGE }, { status: 403 });
   }
 
   await params; // consume params

@@ -3,6 +3,8 @@ import {
   getLanguageModelForUsageInOrg,
   type ProviderOrgScope,
 } from "@/lib/ai/provider-resolver";
+import { isClassificationAllowed } from "@/lib/ai/classification-policy";
+import { spaceClassifications } from "@/lib/ai/classification-sources";
 import { logAIUsage } from "@/lib/ai/usage-logger";
 import { getSystemPrompt } from "@/lib/ai/prompt-resolver";
 import logger from "@/lib/logger";
@@ -70,6 +72,10 @@ Règles :
 - Style télégraphique, pas de phrases inutiles
 - Pas d'introduction ni de conclusion`;
 
+/** Texte publié à la place du résumé quand l'espace dépasse le plafond du fournisseur IA (V14.2.3, R6). */
+export const MEETING_SUMMARY_CLASSIFICATION_MESSAGE =
+  "Résumé non généré : l'espace de cette réunion est classifié au-dessus du niveau accepté par le fournisseur IA configuré (hébergé hors de l'instance). Utilisez un fournisseur local ou réduisez la classification de l'espace.";
+
 /**
  * Generate a structured meeting summary using the configured AI provider.
  *
@@ -81,15 +87,28 @@ Règles :
  * défaut : un appelant futur doit avoir à se poser la question, pas à hériter
  * en silence d'une portée qui ne serait pas la sienne. `null` reste licite et
  * signifie « portée instance seule ».
+ *
+ * `spaceId` porte le plafond de classification (V14.2.3, R6) : la réunion hérite
+ * de la classification de son espace. Au-dessus du plafond du fournisseur
+ * résolu, le transcript n'est PAS envoyé et le texte de refus tient lieu de
+ * résumé (le transcript reste publié dans le compte rendu). Espace absent ou
+ * introuvable : « secret ». La transcription audio, elle, reste locale.
  */
 export async function summarizeMeeting(
   transcript: string,
   title: string,
   organizationId: ProviderOrgScope,
+  spaceId: string | null | undefined,
   userId?: string
 ): Promise<string> {
-  const { languageModel, providerId, model: modelName, providerName } =
+  const { languageModel, providerId, model: modelName, providerName, locality } =
     await getLanguageModelForUsageInOrg("summary_meeting", organizationId);
+
+  const level = spaceId ? ((await spaceClassifications([spaceId])).get(spaceId) ?? "secret") : "secret";
+  if (!isClassificationAllowed(level, locality)) {
+    log.warn({ provider: providerName, locality, level }, "Résumé de réunion refusé : classification au-dessus du plafond du fournisseur");
+    return MEETING_SUMMARY_CLASSIFICATION_MESSAGE;
+  }
 
   log.info(
     { provider: providerName, model: modelName, titleLength: title.length, transcriptLength: transcript.length },

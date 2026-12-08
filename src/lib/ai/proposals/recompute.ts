@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { CLICK_LOCALITY } from "@/lib/ai/proposals/click-locality";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { aiProposals, type AiProposalRow } from "@/lib/db/schema-ai-proposals";
@@ -75,7 +76,7 @@ export async function recomputeProposal(args: {
     if (e instanceof ProposalPlanError) return { status: "plan_failed", message: e.message };
     throw e;
   }
-  const ctx: ChatToolContext = { user, orgId, spaceIds: [], admin: false, req: args.req as NextRequest };
+  const ctx: ChatToolContext = { user, orgId, spaceIds: [], admin: false, req: args.req as NextRequest, locality: CLICK_LOCALITY };
   const proposal = await createProposal({
     ctx,
     databaseId: old.databaseId,

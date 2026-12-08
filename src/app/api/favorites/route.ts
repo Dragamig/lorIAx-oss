@@ -20,6 +20,7 @@ import {
 } from "@/lib/auth/check-access";
 import { checkCalendarAccess } from "@/lib/calendar/permissions";
 import { getRequestOrgId } from "@/lib/org/get-request-org";
+import { isTemplateInOrg } from "@/lib/templates/org-scope";
 import type { SessionUser } from "@/types";
 
 const VALID_ENTITY_TYPES = [
@@ -84,12 +85,13 @@ async function checkEntityAccess(
     }
     case "template": {
       const [tmpl] = await db
-        .select({ isGlobal: templates.isGlobal, spaceId: templates.spaceId })
+        .select({ organizationId: templates.organizationId, isSystem: templates.isSystem, isGlobal: templates.isGlobal, spaceId: templates.spaceId })
         .from(templates)
         .where(eq(templates.id, entityId))
         .limit(1);
       if (!tmpl) return "not-found";
-      // Modèles globaux / sans espace : org-neutres, comme au GET.
+      // Cloisonnement d'organisation (R5) : un modèle d'une autre org n'existe pas ici.
+      if (!isTemplateInOrg(tmpl, await getRequestOrgId(user))) return "not-found";
       if (tmpl.isGlobal || !tmpl.spaceId) return "ok";
       return (await checkSpaceReadAccess(user, tmpl.spaceId)) ? "ok" : "forbidden";
     }
@@ -235,11 +237,15 @@ export async function GET() {
         name: templates.name,
         icon: templates.icon,
         category: templates.category,
+        organizationId: templates.organizationId,
+        isSystem: templates.isSystem,
       })
       .from(templates)
       .where(inArray(templates.id, templateIds));
+    const tplOrgId = await getRequestOrgId(user);
 
     for (const tmpl of templateRows) {
+      if (!isTemplateInOrg(tmpl, tplOrgId)) continue;
       resolved.set(tmpl.id, {
         id: "",
         entityType: "template",
@@ -395,11 +401,16 @@ export async function GET() {
   // Global templates (isGlobal=true) and templates with no spaceId are kept.
   if (templateIds?.length) {
     const templateRows = await db
-      .select({ id: templates.id, isGlobal: templates.isGlobal, spaceId: templates.spaceId })
+      .select({ id: templates.id, organizationId: templates.organizationId, isSystem: templates.isSystem, isGlobal: templates.isGlobal, spaceId: templates.spaceId })
       .from(templates)
       .where(inArray(templates.id, templateIds));
+    const tplOrgId = await getRequestOrgId(user);
 
     for (const tmpl of templateRows) {
+      if (!isTemplateInOrg(tmpl, tplOrgId)) {
+        resolved.delete(tmpl.id);
+        continue;
+      }
       if (!tmpl.isGlobal && tmpl.spaceId && !accessibleSpaceIdSet.has(tmpl.spaceId)) {
         resolved.delete(tmpl.id);
       }

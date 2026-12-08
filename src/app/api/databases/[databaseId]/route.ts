@@ -5,10 +5,12 @@ import {
   userDatabaseColumns,
   userDatabaseRows,
   userDatabaseGroups,
+  userDatabaseViews,
 } from "@/lib/db/schema";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { requireOrgScoped, OrgScopeError } from "@/lib/auth/require-org-scoped";
 import { z } from "zod";
+import { pickKanbanViewConfig } from "@/lib/bases/kanban";
 import { unpairColumnsOfDeletedDatabase } from "@/lib/databases/relation-columns";
 
 export async function GET(
@@ -32,7 +34,7 @@ export async function GET(
     return NextResponse.json({ error: "Introuvable" }, { status: 404 });
   }
 
-  const [columns, rows] = await Promise.all([
+  const [columns, rows, kanbanViews] = await Promise.all([
     db
       .select()
       .from(userDatabaseColumns)
@@ -43,9 +45,18 @@ export async function GET(
       .from(userDatabaseRows)
       .where(eq(userDatabaseRows.databaseId, databaseId))
       .orderBy(userDatabaseRows.position),
+    db
+      .select({
+        type: userDatabaseViews.type,
+        scope: userDatabaseViews.scope,
+        position: userDatabaseViews.position,
+        config: userDatabaseViews.config,
+      })
+      .from(userDatabaseViews)
+      .where(and(eq(userDatabaseViews.databaseId, databaseId), eq(userDatabaseViews.type, "kanban"))),
   ]);
 
-  return NextResponse.json({ ...database, columns, rows });
+  return NextResponse.json({ ...database, columns, rows, kanbanViewConfig: pickKanbanViewConfig(kanbanViews) });
 }
 
 const updateSchema = z.object({

@@ -3,7 +3,7 @@ import { wrapInLayout, escapeHtml, safeUrl } from "./base-layout";
 interface NotificationTemplateParams {
   userName: string;
   actorName: string;
-  type: "mention" | "comment" | "reply" | "share" | "calendar_reminder" | "calendar_invitation" | "task_assigned" | "chat_message" | "automation";
+  type: "mention" | "comment" | "reply" | "share" | "calendar_reminder" | "calendar_invitation" | "task_assigned" | "chat_message" | "automation" | "meeting_room_cancelled";
   documentTitle: string;
   documentUrl: string;
   message?: string;
@@ -19,6 +19,7 @@ const typeLabels: Record<string, string> = {
   task_assigned: "vous a assigné une tâche dans",
   chat_message: "vous a envoyé un message",
   automation: "a déclenché une automatisation pour",
+  meeting_room_cancelled: "a annulé la réservation de salle",
 };
 
 export function notificationEmail(params: NotificationTemplateParams) {

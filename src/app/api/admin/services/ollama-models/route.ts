@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { parseJson } from "@/lib/api/parse-json";
 import { z } from "zod";
 
+import logger from "@/lib/logger";
 const pullModelSchema = z.object({ name: z.string().min(1).max(255) }).strict();
 
 /**
@@ -122,7 +123,7 @@ export async function GET() {
   const ollamaUrl = await getOllamaUrl();
   const parsed = parseOutboundUrl(ollamaUrl);
   if (!parsed) {
-    console.error("[admin/services/ollama-models] URL Ollama configurée invalide");
+    logger.error("[admin/services/ollama-models] URL Ollama configurée invalide");
     return NextResponse.json({ error: "URL Ollama configurée invalide" }, { status: 400 });
   }
 
@@ -133,14 +134,14 @@ export async function GET() {
     });
     if (!res.ok) {
       const bodyText = await res.text().catch(() => "");
-      console.error(`[admin/services/ollama-models] réponse Ollama non OK : ${res.status}`);
+      logger.error({ status: res.status }, "[admin/services/ollama-models] réponse Ollama non OK");
       const status = res.status >= 400 && res.status < 500 ? 400 : 502;
       return NextResponse.json({ error: providerErrorMessage(res.status, bodyText) }, { status });
     }
     const data = await res.json();
     return NextResponse.json(data);
   } catch (err) {
-    console.error("[admin/services/ollama-models] échec de la requête sortante (GET) :", err);
+    logger.error({ err }, "[admin/services/ollama-models] échec de la requête sortante (GET) :");
     return NextResponse.json(
       { error: genericOutboundErrorMessage(err) },
       { status: 502 }
@@ -174,7 +175,7 @@ export async function POST(request: NextRequest) {
   const ollamaUrl = await getOllamaUrl();
   const parsed = parseOutboundUrl(ollamaUrl);
   if (!parsed) {
-    console.error("[admin/services/ollama-models] URL Ollama configurée invalide");
+    logger.error("[admin/services/ollama-models] URL Ollama configurée invalide");
     return NextResponse.json({ error: "URL Ollama configurée invalide" }, { status: 400 });
   }
 
@@ -189,7 +190,7 @@ export async function POST(request: NextRequest) {
 
     if (!res.ok) {
       const errText = await res.text().catch(() => "");
-      console.error(`[admin/services/ollama-models] échec du pull (${res.status}) :`, errText);
+      logger.error({ status: res.status, errText }, "[admin/services/ollama-models] échec du pull");
       // Une 4xx vient d'Ollama lui-même : le cas le plus fréquent est une
       // faute de frappe dans le nom du modèle. Le rendre est plus utile
       // qu'un message générique qui laisserait croire qu'Ollama est éteint.
@@ -200,7 +201,7 @@ export async function POST(request: NextRequest) {
     const data = await res.json();
     return NextResponse.json({ success: true, ...data });
   } catch (err) {
-    console.error("[admin/services/ollama-models] échec de la requête sortante (POST) :", err);
+    logger.error({ err }, "[admin/services/ollama-models] échec de la requête sortante (POST) :");
     return NextResponse.json(
       { error: genericOutboundErrorMessage(err) },
       { status: 502 }

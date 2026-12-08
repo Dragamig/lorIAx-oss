@@ -9,7 +9,12 @@ import { getSessionUser } from "@/lib/auth/get-user";
 import { guardMeetingRoomsEnabled } from "@/lib/meeting-rooms/guards";
 import { canManageRooms } from "@/lib/meeting-rooms/permissions";
 import { getMeetingRoomForRequest } from "@/lib/meeting-rooms/scoped-room";
+import { rejectOversizedBody } from "@/lib/http/body-limit";
+import { limitUserRoute } from "@/lib/http/route-rate-limit";
+import { RATE_LIMITS } from "@/lib/rate-limit";
+import { scanUpload } from "@/lib/security/clamav";
 
+import logger from "@/lib/logger";
 const MAX_SIZE = 5 * 1024 * 1024; // 5 Mo
 const PHOTO_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
 const PLAN_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -57,6 +62,14 @@ export async function POST(
     return NextResponse.json({ error: "Salle introuvable" }, { status: 404 });
   }
 
+  const limited = await limitUserRoute("upload", user.id, RATE_LIMITS.upload);
+
+  if (limited) return limited;
+
+  const oversized = rejectOversizedBody(request, MAX_SIZE);
+
+  if (oversized) return oversized;
+
   const formData = await request.formData();
   const file = formData.get("file") as File | null;
   const type = formData.get("type") as string | null;
@@ -72,6 +85,8 @@ export async function POST(
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());
+  const scan = await scanUpload(buffer, { userId: user.id, fileName: file.name, source: "meeting-room-upload" });
+  if (!scan.ok) return NextResponse.json({ error: scan.error }, { status: scan.status });
   const detected = detectMime(buffer);
   const allowed = type === "photo" ? PHOTO_MIME : PLAN_MIME;
   if (!detected || !allowed.has(detected)) {
@@ -99,7 +114,7 @@ export async function POST(
   try {
     await uploadFile(key, processed, "image/webp");
   } catch (error) {
-    console.error("S3 upload failed:", error);
+    logger.error({ err: error }, "S3 upload failed:");
     return NextResponse.json(
       { error: "Erreur lors du téléchargement du fichier" },
       { status: 500 }

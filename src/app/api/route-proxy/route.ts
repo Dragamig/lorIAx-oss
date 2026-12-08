@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { checkRateLimitAsync, getClientIpOrNull, RATE_LIMITS } from "@/lib/rate-limit";
 import { validateExternalUrl } from "@/lib/security/url-validator";
+import { safeErrorResponse } from "@/lib/api/safe-error";
 
 const DEFAULT_OSRM_URL = "https://router.project-osrm.org";
 const VALID_PROFILES = ["driving", "cycling", "foot"] as const;
@@ -221,7 +222,10 @@ export async function POST(req: NextRequest) {
     if (err instanceof Error && err.name === "TimeoutError") {
       return NextResponse.json({ error: "Délai d'attente dépassé (15s)" }, { status: 504 });
     }
-    const message = err instanceof Error ? err.message : "Erreur de calcul d'itinéraire";
-    return NextResponse.json({ error: message }, { status: 502 });
+    return safeErrorResponse(err, {
+      context: "api/route-proxy",
+      status: 502,
+      message: "Erreur de calcul d'itinéraire.",
+    });
   }
 }

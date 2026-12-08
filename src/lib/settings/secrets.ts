@@ -81,9 +81,9 @@ export const MASKED_SECRET = "••••••••";
  * si l'écriture l'acceptait. Chaque champ est donc traité individuellement :
  * valeur vide ou masquée reçue, on conserve la valeur déjà en base.
  *
- * `SENSITIVE_FIELDS` (côté route) en est le sous-ensemble chiffré au repos.
- * Les champs LiveKit, eux, sont stockés en clair mais restent des secrets :
- * ils doivent être masqués et préservés au même titre.
+ * `SENSITIVE_FIELDS` (côté route) est le sous-ensemble chiffré au repos : il
+ * couvre désormais tous ces champs, LiveKit compris (item 30). Les valeurs
+ * LiveKit déjà en clair se lisent encore, jusqu'à `scripts/encrypt-secrets-at-rest.ts`.
  */
 export const SECRET_FIELDS: Record<string, string[]> = {
   ldap: ["ldapBindPassword"],

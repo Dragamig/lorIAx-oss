@@ -36,6 +36,8 @@ const ALL_SCOPES = [
   { value: "calendars:write", labelKey: "scopeCalendarsWrite" },
   { value: "media:read", labelKey: "scopeMediaRead" },
   { value: "media:write", labelKey: "scopeMediaWrite" },
+  { value: "databases:read", labelKey: "scopeDatabasesRead" },
+  { value: "databases:write", labelKey: "scopeDatabasesWrite" },
 ] as const;
 
 const EXPIRATION_OPTIONS = [
@@ -216,6 +218,8 @@ export function ApiKeysTab() {
     "calendars:write": "cal:w",
     "media:read": "media:r",
     "media:write": "media:w",
+    "databases:read": "db:r",
+    "databases:write": "db:w",
   };
 
   if (loading) {

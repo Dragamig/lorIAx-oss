@@ -1,5 +1,6 @@
 import { generateSecret, generateURI, verifySync } from "otplib";
 import { encrypt, decrypt } from "@/lib/crypto";
+import { secretContext } from "@/lib/crypto-format";
 
 /** Émetteur affiché dans l'application d'authentification. */
 export const TOTP_ISSUER = "LorIAx";
@@ -41,5 +42,9 @@ export function checkTotp(secret: string, token: string, nowMs: number = Date.no
   }
 }
 
-export const encryptTotpSecret = (secret: string): string => encrypt(secret);
-export const decryptTotpSecret = (stored: string): string => decrypt(stored);
+export const totpSecretContext = (factorId: string): string =>
+  secretContext("mfa_factors", "secret_encrypted", factorId);
+export const encryptTotpSecret = (secret: string, factorId: string): string =>
+  encrypt(secret, totpSecretContext(factorId));
+export const decryptTotpSecret = (stored: string, factorId: string): string =>
+  decrypt(stored, totpSecretContext(factorId));

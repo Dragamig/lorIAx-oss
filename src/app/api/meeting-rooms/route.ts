@@ -11,6 +11,7 @@ import {
   listBookableRoomIds,
 } from "@/lib/meeting-rooms/permissions";
 import { isValidOpeningHours } from "@/lib/meeting-rooms/opening-hours";
+import { safeErrorResponse } from "@/lib/api/safe-error";
 
 export async function GET() {
   const blocked = await guardMeetingRoomsEnabled();
@@ -111,8 +112,6 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(room, { status: 201 });
   } catch (err) {
-    console.error("[POST /api/meeting-rooms]", err);
-    const message = err instanceof Error ? err.message : "Erreur interne";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return safeErrorResponse(err, { context: "POST /api/meeting-rooms" });
   }
 }

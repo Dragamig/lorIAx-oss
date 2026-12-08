@@ -12,13 +12,24 @@ vi.mock("ai", () => ({
   generateText: (...args: unknown[]) => generateText(...args),
 }));
 
+const h = vi.hoisted(() => ({ locality: "cloud" as string | undefined, levels: ["internal", "internal"] as string[] }));
+
 vi.mock("@/lib/ai/provider-resolver", () => ({
   getLanguageModelForUsageInOrg: async () => ({
     languageModel: {},
     providerId: "provider-1",
     model: "modele-a-raisonnement",
+    locality: h.locality,
   }),
 }));
+
+vi.mock("@/lib/ai/classification-sources", async () => {
+  const { isClassificationAllowed } = await import("@/lib/ai/classification-policy");
+  return {
+    isVoiceNoteAllowedForLocality: async (_id: string, locality: "local" | "cloud") =>
+      h.levels.every((l) => isClassificationAllowed(l, locality)),
+  };
+});
 
 vi.mock("@/lib/ai/org-scope", () => ({
   orgIdForVoiceNote: (noteId: string) => orgIdForVoiceNote(noteId),
@@ -58,6 +69,8 @@ const lastPatch = () =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.locality = "cloud";
+  h.levels = ["internal", "internal"];
 });
 
 describe("qualification d'une sortie vide", () => {
@@ -96,6 +109,7 @@ describe("runVoiceNoteProcess face à une sortie vide", () => {
 
     await expect(
       runVoiceNoteProcess({
+        noteId: "note-1",
         kind: "summary",
         transcript: TRANSCRIPT,
         userId: "user-1",
@@ -118,6 +132,7 @@ describe("runVoiceNoteProcess face à une sortie vide", () => {
 
     await expect(
       runVoiceNoteProcess({
+        noteId: "note-1",
         kind: "cleanup",
         transcript: TRANSCRIPT,
         userId: "user-1",
@@ -136,6 +151,7 @@ describe("runVoiceNoteProcess face à une sortie vide", () => {
 
     await expect(
       runVoiceNoteProcess({
+        noteId: "note-1",
         kind: "summary",
         transcript: TRANSCRIPT,
         userId: "user-1",
@@ -153,6 +169,7 @@ describe("runVoiceNoteProcess face à une sortie vide", () => {
     });
 
     const output = await runVoiceNoteProcess({
+      noteId: "note-1",
       kind: "summary",
       transcript: TRANSCRIPT,
       userId: "user-1",
@@ -248,5 +265,48 @@ describe("startVoiceNoteProcess", () => {
     // L'échec précédent est effacé : on n'affiche pas l'erreur d'hier pendant
     // la tentative d'aujourd'hui.
     expect(patch.errorCode).toBeNull();
+  });
+});
+
+describe("plafond de classification (R6)", () => {
+  const run = () =>
+    runVoiceNoteProcess({
+      noteId: "note-1",
+      kind: "summary",
+      transcript: TRANSCRIPT,
+      userId: "user-1",
+      organizationId: null,
+    });
+
+  it("note confidentielle, fournisseur cloud : refus, transcript jamais envoyé", async () => {
+    h.levels = ["confidential", "internal"];
+    await expect(run()).rejects.toMatchObject({ code: "ai_classification_refused" });
+    expect(generateText).not.toHaveBeenCalled();
+  });
+
+  it("l'espace classifie suffit à refuser, même si le document est interne", async () => {
+    h.levels = ["internal", "secret"];
+    await expect(run()).rejects.toMatchObject({ code: "ai_classification_refused" });
+    expect(generateText).not.toHaveBeenCalled();
+  });
+
+  it("fournisseur sans nature déclarée vaut cloud", async () => {
+    h.locality = undefined;
+    h.levels = ["confidential", "confidential"];
+    await expect(run()).rejects.toMatchObject({ code: "ai_classification_refused" });
+  });
+
+  it("fournisseur local : une note secrète est traitée", async () => {
+    h.locality = "local";
+    h.levels = ["secret", "secret"];
+    generateText.mockResolvedValue({ text: "ok", finishReason: "stop", usage: {} });
+    expect(await run()).toBe("ok");
+  });
+
+  it("le job inscrit le code de refus sur la note, sans envoi", async () => {
+    h.levels = ["secret", "secret"];
+    await runVoiceNoteProcessJob({ noteId: "note-1", kind: "summary", transcript: TRANSCRIPT, userId: "user-1" });
+    expect(generateText).not.toHaveBeenCalled();
+    expect(lastPatch().errorCode).toBe("ai_classification_refused");
   });
 });

@@ -1,4 +1,5 @@
 import { readFile } from "fs/promises";
+import { getTranscriptionLimiter } from "@/lib/concurrency/task-limiter";
 import { basename } from "path";
 import logger from "@/lib/logger";
 import { validateEnv } from "@/lib/env";
@@ -323,6 +324,14 @@ export async function isTranscriptionEnabled(): Promise<boolean> {
 export async function transcribeWithEngine(
   filePath: string,
   opts: TranscribeOptions = {}
+): Promise<TranscriptResult> {
+  // Bounded concurrency: transcription engines are CPU heavy (ASVS V15.2.2).
+  return getTranscriptionLimiter().run(() => transcribeWithEngineUnbounded(filePath, opts));
+}
+
+async function transcribeWithEngineUnbounded(
+  filePath: string,
+  opts: TranscribeOptions
 ): Promise<TranscriptResult> {
   const engine = await getTranscriptionEngine();
   log.info({ engine, filePath }, "Starting transcription with configured engine");

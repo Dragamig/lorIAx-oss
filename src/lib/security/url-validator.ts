@@ -148,6 +148,29 @@ function extractMappedIPv4(hostname: string): string | null {
   return extractEmbeddedIPv4(bare);
 }
 
+/** Adresses IPv4 des services de métadonnées cloud (en plus de 169.254.0.0/16). */
+const METADATA_IPV4 = [/^169\.254\./, /^100\.100\.100\.200$/, /^192\.0\.0\.192$/];
+/** IPv6 : lien local fe80::/10 et service de métadonnées AWS (fd00:ec2::/32). */
+const METADATA_IPV6 = [/^fe[89ab][0-9a-f]:/i, /^fd00:0?ec2:/i];
+
+/** Vrai si l'adresse (IPv4 pointée ou IPv6 nue) est celle d'un service de métadonnées cloud. */
+export function isMetadataAddress(address: string): boolean {
+  const bare = stripIPv6Brackets(address);
+  const v4 = extractMappedIPv4(bare);
+  if (v4) return METADATA_IPV4.some((r) => r.test(v4));
+  return METADATA_IPV6.some((r) => r.test(bare));
+}
+
+/**
+ * Cible de métadonnées cloud ou lien local : refusée même quand les adresses
+ * privées sont autorisées (fournisseur d'IA local, webhook interne).
+ */
+export function isCloudMetadataUrl(url: URL): boolean {
+  const hostname = url.hostname.toLowerCase();
+  if (BLOCKED_HOSTNAMES.includes(hostname) && hostname !== "localhost") return true;
+  return isMetadataAddress(hostname);
+}
+
 /**
  * Check if a URL points to a private/internal network address.
  * Blocks: loopback, private ranges, link-local, cloud metadata, .local hostnames.
@@ -215,6 +238,9 @@ export function validateExternalUrl(
 
   if (!options?.allowPrivateTargets && isPrivateUrl(parsed)) {
     return "Les URL pointant vers des adresses privées ou locales ne sont pas autorisées";
+  }
+  if (isCloudMetadataUrl(parsed)) {
+    return "Les adresses de métadonnées cloud et de lien local ne sont jamais autorisées";
   }
 
   return null;

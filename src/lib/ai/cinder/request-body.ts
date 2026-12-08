@@ -1,4 +1,5 @@
 import type { UIMessage } from "ai";
+import { z } from "zod";
 import type { CinderBody } from "./types";
 import { MESSAGE_MAX_CHARS } from "./history/limits";
 
@@ -19,6 +20,34 @@ function messageText(m: Record<string, unknown>): string {
     .replace(/\u0000/g, "")
     .trim();
 }
+
+/** Bornes du mode sans état (item 51, V2.2.1) : l'historique vient du client, il est donc contraint. */
+export const STATELESS_MAX_MESSAGES = 50;
+
+/**
+ * Seul le rôle `user` est accepté depuis le client (le front n'envoie jamais
+ * `assistant` : le mode historique ne transmet que le dernier message et le
+ * mode sans état de la recherche n'envoie qu'une question). Parts de texte
+ * seules : tout `tool-*`, `dynamic-tool` ou `file` forgé est rejeté.
+ */
+const statelessMessageSchema = z
+  .object({
+    role: z.literal("user"),
+    id: z.string().max(200).optional(),
+    content: z.string().max(MESSAGE_MAX_CHARS).optional(),
+    parts: z
+      .array(z.object({ type: z.literal("text"), text: z.string().max(MESSAGE_MAX_CHARS) }).strict())
+      .max(20)
+      .optional(),
+  })
+  .strict()
+  .refine((m) => (m.parts?.length ?? 0) > 0 || (m.content?.length ?? 0) > 0, "empty")
+  .refine(
+    (m) => (m.parts ?? []).reduce((n, p) => n + p.text.length, 0) <= MESSAGE_MAX_CHARS,
+    "too long",
+  );
+
+const statelessMessagesSchema = z.array(statelessMessageSchema).min(1).max(STATELESS_MAX_MESSAGES);
 
 export function parseCinderBody(raw: unknown): ParseResult {
   const o = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
@@ -50,7 +79,14 @@ export function parseCinderBody(raw: unknown): ParseResult {
   }
 
   if (!hasMessages) return fail("Messages array required");
-  return { ok: true, body: { mode: "stateless", messages: o.messages as UIMessage[], context } };
+  const checked = statelessMessagesSchema.safeParse(o.messages);
+  if (!checked.success) return fail("Messages invalides");
+  const messages = checked.data.map((m, i) => ({
+    id: m.id ?? `m${i}`,
+    role: "user" as const,
+    parts: m.parts?.length ? m.parts : [{ type: "text" as const, text: m.content ?? "" }],
+  })) as UIMessage[];
+  return { ok: true, body: { mode: "stateless", messages, context } };
 }
 
 /** Text of the last message: legacy `content`, else concatenated text parts. */

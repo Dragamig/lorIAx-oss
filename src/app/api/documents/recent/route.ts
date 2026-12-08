@@ -4,6 +4,7 @@ import { documents, spaces } from "@/lib/db/schema";
 import { eq, and, desc, inArray } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { getAccessibleSpaceIds } from "@/lib/auth/check-access";
+import { filterViewableDocuments } from "@/lib/auth/document-visibility";
 
 export async function GET(request: NextRequest) {
   const user = await getSessionUser();
@@ -23,6 +24,9 @@ export async function GET(request: NextRequest) {
       updatedAt: documents.updatedAt,
       spaceSlug: spaces.slug,
       spaceName: spaces.name,
+      spaceId: documents.spaceId,
+      classification: documents.classification,
+      createdBy: documents.createdBy,
     })
     .from(documents)
     .innerJoin(spaces, eq(documents.spaceId, spaces.id))
@@ -33,7 +37,11 @@ export async function GET(request: NextRequest) {
       )
     )
     .orderBy(desc(documents.updatedAt))
-    .limit(limit);
+    .limit(limit * 4);
 
-  return NextResponse.json(recentDocs);
+  // Classification et droit par document (sur-échantillonné puis tronqué).
+  const visible = await filterViewableDocuments(user, recentDocs);
+  return NextResponse.json(
+    visible.slice(0, limit).map(({ classification: _c, createdBy: _a, spaceId: _s, ...rest }) => rest)
+  );
 }

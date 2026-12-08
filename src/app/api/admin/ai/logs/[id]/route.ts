@@ -1,18 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/get-user";
-import { hasGlobalRole } from "@/lib/auth/rbac";
+import { hasGlobalRole, INSTANCE_ADMIN_ONLY_MESSAGE } from "@/lib/auth/rbac";
 import { db } from "@/lib/db";
 import { aiUsageLogs } from "@/lib/db/schema-ai";
 import { users, aiProviders } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 
+import logger from "@/lib/logger";
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const user = await getSessionUser();
-  if (!user || !hasGlobalRole(user.globalRole, "admin")) {
-    return NextResponse.json({ error: "Non autorisé" }, { status: 403 });
+  if (!user || !hasGlobalRole(user.globalRole, "super_admin")) {
+    return NextResponse.json({ error: INSTANCE_ADMIN_ONLY_MESSAGE }, { status: 403 });
   }
 
   const { id } = await params;
@@ -53,7 +54,7 @@ export async function GET(
 
     return NextResponse.json(log);
   } catch (error) {
-    console.error("Log detail API error:", error);
+    logger.error({ err: error }, "Log detail API error:");
     return NextResponse.json(
       { error: "Erreur lors de la récupération du log" },
       { status: 500 }

@@ -96,14 +96,31 @@ describe("checkWriteOrigin", () => {
     expect(checkWriteOrigin(req("POST", "/api/documents", { "content-type": "application/json" }), config).ok).toBe(false);
   });
 
-  it("accepte un Bearer, même sans Origin ou avec une origine étrangère", () => {
-    expect(checkWriteOrigin(req("POST", "/api/documents", { authorization: "Bearer abc" }), config).ok).toBe(true);
+  it("accepte un Bearer lrx_ (clé d'API), même sans Origin ou avec une origine étrangère", () => {
+    expect(checkWriteOrigin(req("POST", "/api/documents", { authorization: "Bearer lrx_abc" }), config).ok).toBe(true);
+    expect(
+      checkWriteOrigin(
+        req("POST", "/api/documents", { authorization: "Bearer lrx_abc", origin: "https://evil.example" }),
+        config,
+      ).ok,
+    ).toBe(true);
+  });
+
+  it("un Bearer qui n'est pas une clé lrx_ ne dispense pas, hors chemins exemptés", () => {
+    expect(checkWriteOrigin(req("POST", "/api/documents", { authorization: "Bearer abc" }), config).ok).toBe(false);
     expect(
       checkWriteOrigin(
         req("POST", "/api/documents", { authorization: "Bearer abc", origin: "https://evil.example" }),
         config,
       ).ok,
-    ).toBe(true);
+    ).toBe(false);
+  });
+
+  it("Sec-Fetch-Site same-site sans Origin est refusé, same-origin et none passent", () => {
+    const base = { "content-type": "application/json" };
+    expect(checkWriteOrigin(req("POST", "/api/documents", { ...base, "sec-fetch-site": "same-site" }), config).ok).toBe(false);
+    expect(checkWriteOrigin(req("POST", "/api/documents", { ...base, "sec-fetch-site": "same-origin" }), config).ok).toBe(true);
+    expect(checkWriteOrigin(req("POST", "/api/documents", { ...base, "sec-fetch-site": "none" }), config).ok).toBe(true);
   });
 
   it("un Authorization non Bearer ne dispense pas", () => {

@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from "crypto";
+import { randomBytes } from "crypto";
+import { hashToken } from "@/lib/auth/token-hash";
 import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { emailVerificationTokens, users } from "@/lib/db/schema";
@@ -21,9 +22,7 @@ export type SendVerificationResult = {
   reason?: "cooldown" | "not_configured" | "send_failed";
 };
 
-export function hashToken(raw: string): string {
-  return createHash("sha256").update(raw).digest("hex");
-}
+export { hashToken };
 
 /** Replaces any unused token of the account, stores only the hash. */
 export async function createVerificationToken(userId: string): Promise<string> {

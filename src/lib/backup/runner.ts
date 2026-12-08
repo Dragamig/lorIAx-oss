@@ -6,6 +6,7 @@ import { backupJobs } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { createBackupS3Client } from "./s3-backup";
 import { getTablesForType, type BackupType } from "./tables";
+import { pgToolEnv, resolveDatabaseUrl } from "@/lib/db/connection";
 
 export async function runBackupAsync(
   jobId: string,
@@ -25,7 +26,8 @@ export async function runBackupAsync(
   }
 
   const tables = getTablesForType(type);
-  const databaseUrl = process.env.DATABASE_URL;
+  // Read-only backup role when BACKUP_DATABASE_URL is set.
+  const databaseUrl = resolveDatabaseUrl("backup");
 
   if (!databaseUrl) {
     await db
@@ -51,6 +53,7 @@ export async function runBackupAsync(
     }
 
     const pgDump = spawn("pg_dump", args, {
+      env: pgToolEnv() as NodeJS.ProcessEnv,
       stdio: ["ignore", "pipe", "pipe"],
     });
 

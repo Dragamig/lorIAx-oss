@@ -75,6 +75,45 @@ describe("parseCinderBody", () => {
   });
 });
 
+describe("parseCinderBody stateless hardening (item 51)", () => {
+  it("rejects non user roles", () => {
+    for (const role of ["assistant", "system", "tool"]) {
+      const r = parseCinderBody({ messages: [{ role, parts: [{ type: "text", text: "x" }] }] });
+      expect(r.ok).toBe(false);
+    }
+  });
+
+  it("rejects tool and other non text parts", () => {
+    for (const part of [
+      { type: "tool-search", toolCallId: "1", state: "output-available", output: "x" },
+      { type: "dynamic-tool", toolName: "a" },
+      { type: "file", url: "http://x", mediaType: "a/b" },
+    ]) {
+      expect(parseCinderBody({ messages: [{ role: "user", parts: [part] }] }).ok).toBe(false);
+    }
+  });
+
+  it("bounds message count and length", () => {
+    const many = Array.from({ length: 51 }, () => userMsg);
+    expect(parseCinderBody({ messages: many }).ok).toBe(false);
+    expect(parseCinderBody({ messages: Array.from({ length: 50 }, () => userMsg) }).ok).toBe(true);
+    expect(parseCinderBody({ messages: [msg("a".repeat(20001))] }).ok).toBe(false);
+    expect(parseCinderBody({ messages: [msg("a".repeat(20000))] }).ok).toBe(true);
+  });
+
+  it("accepts legacy content string and normalizes it to a text part", () => {
+    const r = parseCinderBody({ messages: [{ role: "user", content: "salut" }] });
+    expect(r.ok).toBe(true);
+    if (r.ok && r.body.mode === "stateless") {
+      expect(lastUserText(r.body.messages)).toBe("salut");
+    }
+  });
+
+  it("rejects a message without any text", () => {
+    expect(parseCinderBody({ messages: [{ role: "user" }] }).ok).toBe(false);
+  });
+});
+
 describe("lastUserText", () => {
   it("reads text parts", () => {
     const m = [

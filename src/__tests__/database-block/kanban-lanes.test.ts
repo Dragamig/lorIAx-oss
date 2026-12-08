@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   groupRowsIntoLanes,
   resolveGroupColumn,
+  pickGroupColumn,
   valueForMove,
   cellsForNewCard,
   groupableColumns,
@@ -27,6 +28,15 @@ describe("resolveGroupColumn", () => {
   });
   it("groupableColumns ne garde que les select", () => {
     expect(groupableColumns([text, status])).toEqual([status]);
+  });
+});
+
+describe("pickGroupColumn", () => {
+  it("préfère la colonne de la config, sinon retombe sur la 1re colonne select", () => {
+    expect(pickGroupColumn([text, status, tags], { groupByColumnId: "t" })).toBe(tags);
+    expect(pickGroupColumn([text, status, tags], { groupByColumnId: "zz" })).toBe(status);
+    expect(pickGroupColumn([text, status, tags], null)).toBe(status);
+    expect(pickGroupColumn([text], {})).toBeNull();
   });
 });
 
@@ -67,5 +77,22 @@ describe("cellsForNewCard", () => {
     expect(cellsForNewCard(status, "Gagné")).toEqual({ s: "Gagné" });
     expect(cellsForNewCard(tags, "a")).toEqual({ t: ["a"] });
     expect(cellsForNewCard(status, "")).toEqual({});
+  });
+});
+
+import { pickKanbanViewConfig } from "@/lib/bases/kanban";
+
+describe("pickKanbanViewConfig", () => {
+  it("retient la 1re vue kanban partagée par position", () => {
+    const views = [
+      { type: "grid", scope: "shared", position: 0, config: { a: 1 } },
+      { type: "kanban", scope: "personal", position: 0, config: { groupByColumnId: "perso" } },
+      { type: "kanban", scope: "shared", position: 2, config: { groupByColumnId: "b" } },
+      { type: "kanban", scope: "shared", position: 1, config: { groupByColumnId: "a" } },
+    ];
+    expect(pickKanbanViewConfig(views)).toEqual({ groupByColumnId: "a" });
+  });
+  it("null sans vue kanban partagée", () => {
+    expect(pickKanbanViewConfig([{ type: "grid", scope: "shared", position: 0, config: {} }])).toBeNull();
   });
 });

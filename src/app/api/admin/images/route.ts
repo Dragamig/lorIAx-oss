@@ -9,6 +9,9 @@ import { hasGlobalRole } from "@/lib/auth/rbac";
 import { requireOrgScoped, OrgScopeError } from "@/lib/auth/require-org-scoped";
 import { validateImageUpload } from "@/lib/images/validate-upload";
 import { randomUUID } from "crypto";
+import { rejectOversizedBody } from "@/lib/http/body-limit";
+import { limitUserRoute } from "@/lib/http/route-rate-limit";
+import { RATE_LIMITS } from "@/lib/rate-limit";
 
 /**
  * Bibliothèque d'images de l'admin. Écrit dans `media` (`origin = 'studio'`), la même table
@@ -70,6 +73,14 @@ export async function POST(req: NextRequest) {
     if (e instanceof OrgScopeError) return e.response;
     throw e;
   }
+
+  const limited = await limitUserRoute("upload", user.id, RATE_LIMITS.upload);
+
+  if (limited) return limited;
+
+  const oversized = rejectOversizedBody(req, 10 * 1024 * 1024);
+
+  if (oversized) return oversized;
 
   const formData = await req.formData();
   const file = formData.get("file") as File | null;

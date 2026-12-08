@@ -10,7 +10,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
 let messageRows: unknown[] = [];
-let membershipRows: unknown[] = [];
+const access = { ok: true };
 let docRows: unknown[] = [];
 let selectCall = 0;
 const updateWhere = vi.fn(() => Promise.resolve([]));
@@ -26,7 +26,7 @@ const makeChainableMock = () => {
     where: vi.fn().mockReturnThis(),
     limit: vi.fn(() =>
       Promise.resolve(
-        selectCall === 1 ? messageRows : selectCall === 2 ? membershipRows : docRows
+        selectCall === 1 ? messageRows : docRows
       )
     ),
     update: vi.fn(() => ({ set: vi.fn(() => ({ where: updateWhere })) })),
@@ -43,6 +43,10 @@ vi.mock("@/lib/auth/get-user", () => ({
   }),
 }));
 
+vi.mock("@/lib/chat/channel-access", () => ({
+  canAccessChannel: vi.fn(async () => access.ok),
+}));
+vi.mock("@/lib/org/get-request-org", () => ({ getRequestOrgId: vi.fn(async () => "org-1") }));
 vi.mock("@/lib/auth/check-access", () => ({
   checkDocumentViewAccess: vi.fn(),
   checkDocumentEditAccess: vi.fn(),
@@ -82,8 +86,20 @@ beforeEach(() => {
       deletedAt: null,
     },
   ];
-  membershipRows = [{ channelId: "chan-1", userId: "user-a" }];
+  access.ok = true;
   docRows = [{ spaceId: "space-autre" }];
+});
+
+describe("POST /api/chat/messages/[id]/pour : appartenance réelle au canal (R9)", () => {
+  it("403 pour un ex-membre dont la ligne de canal subsiste", async () => {
+    access.ok = false;
+    mockView.mockResolvedValue(true);
+    mockEdit.mockResolvedValue(true);
+    const { POST } = await import("@/app/api/chat/messages/[id]/pour/route");
+    const res = await POST(req(), ctx);
+    expect(res.status).toBe(403);
+    expect(updateWhere).not.toHaveBeenCalled();
+  });
 });
 
 describe("POST /api/chat/messages/[id]/pour — contrôle d'accès document", () => {

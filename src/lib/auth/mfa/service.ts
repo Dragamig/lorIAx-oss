@@ -1,9 +1,10 @@
-import { createHmac, randomInt } from "crypto";
+import { randomInt, randomUUID } from "crypto";
 import QRCode from "qrcode";
-import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { mfaFactors, mfaBackupCodes, users } from "@/lib/db/schema";
 import logger from "@/lib/logger";
+import { hmacCandidates } from "@/lib/crypto";
 import { auditSecurity } from "@/lib/audit/security-events";
 import {
   buildOtpauthUri,
@@ -12,6 +13,7 @@ import {
   encryptTotpSecret,
   generateTotpSecret,
 } from "./totp";
+import { consumeEnrollmentProof, needsEnrollmentProof, notifyFactorAdded } from "./enroll-proof";
 import { verifyPasskeyLogin, verifyPasskeyRegistration } from "./passkey";
 
 const BACKUP_CODE_COUNT = 10;
@@ -19,9 +21,13 @@ const BACKUP_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
 
 // ─── Codes de secours ────────────────────────────────────────────────────────
 
+/** Hachés d'un code : sous la clé courante d'abord, puis les clés précédentes. Lève sans clé. */
+export function backupCodeHashes(normalized: string): string[] {
+  return hmacCandidates(`mfa-backup:${normalized}`);
+}
+
 function hashBackupCode(normalized: string): string {
-  const key = Buffer.from(process.env.ENCRYPTION_KEY ?? "", "base64");
-  return createHmac("sha256", key).update(`mfa-backup:${normalized}`).digest("hex");
+  return backupCodeHashes(normalized)[0];
 }
 
 /** Minuscules, sans espace ni tiret. */
@@ -40,10 +46,10 @@ export async function generateBackupCodes(userId: string): Promise<string[]> {
   const codes = new Set<string>();
   while (codes.size < BACKUP_CODE_COUNT) codes.add(randomBackupCode());
   const list = [...codes];
+  // Hachage avant toute suppression : sans clé, rien n'est effacé.
+  const rows = list.map((c) => ({ userId, codeHash: hashBackupCode(normalizeBackupCode(c)) }));
   await db.delete(mfaBackupCodes).where(eq(mfaBackupCodes.userId, userId));
-  await db.insert(mfaBackupCodes).values(
-    list.map((c) => ({ userId, codeHash: hashBackupCode(normalizeBackupCode(c)) })),
-  );
+  await db.insert(mfaBackupCodes).values(rows);
   return list;
 }
 
@@ -56,7 +62,7 @@ async function consumeBackupCode(userId: string, input: string): Promise<boolean
     .where(
       and(
         eq(mfaBackupCodes.userId, userId),
-        eq(mfaBackupCodes.codeHash, hashBackupCode(normalized)),
+        inArray(mfaBackupCodes.codeHash, backupCodeHashes(normalized)),
         isNull(mfaBackupCodes.usedAt),
       ),
     )
@@ -133,7 +139,7 @@ async function verifyTotpForUser(userId: string, code: string): Promise<boolean>
     if (!f.secretEncrypted) continue;
     let secret: string;
     try {
-      secret = decryptTotpSecret(f.secretEncrypted);
+      secret = decryptTotpSecret(f.secretEncrypted, f.id);
     } catch (err) {
       logger.error({ err, factorId: f.id }, "[mfa] secret TOTP illisible");
       continue;
@@ -193,13 +199,15 @@ export async function beginTotpEnrollment(userId: string, email: string, name?: 
     .where(and(eq(mfaFactors.userId, userId), eq(mfaFactors.type, "totp"), isNull(mfaFactors.verifiedAt)));
 
   const secret = generateTotpSecret();
+  const factorId = randomUUID();
   const [row] = await db
     .insert(mfaFactors)
     .values({
+      id: factorId,
       userId,
       type: "totp",
       name: (name?.trim() || "Application d'authentification").slice(0, 80),
-      secretEncrypted: encryptTotpSecret(secret),
+      secretEncrypted: encryptTotpSecret(secret, factorId),
     })
     .returning({ id: mfaFactors.id });
 
@@ -210,12 +218,13 @@ export async function beginTotpEnrollment(userId: string, email: string, name?: 
 
 export type CompleteEnrollmentResult =
   | { ok: true; backupCodes?: string[] }
-  | { ok: false; reason: "not_found" | "invalid" };
+  | { ok: false; reason: "not_found" | "invalid" | "email_proof" };
 
 export async function completeTotpEnrollment(
   userId: string,
   factorId: string,
   code: string,
+  emailCode?: string,
 ): Promise<CompleteEnrollmentResult> {
   const [factor] = await db
     .select({
@@ -228,8 +237,13 @@ export async function completeTotpEnrollment(
     .limit(1);
   if (!factor || factor.verifiedAt || !factor.secretEncrypted) return { ok: false, reason: "not_found" };
 
-  const check = checkTotp(decryptTotpSecret(factor.secretEncrypted), code.replace(/\s/g, ""));
+  const check = checkTotp(decryptTotpSecret(factor.secretEncrypted, factor.id), code.replace(/\s/g, ""));
   if (!check.valid) return { ok: false, reason: "invalid" };
+
+  // Premier facteur : le mot de passe seul ne suffit pas, le code reçu par e-mail est exigé.
+  if ((await needsEnrollmentProof(userId)) && !(await consumeEnrollmentProof(userId, emailCode))) {
+    return { ok: false, reason: "email_proof" };
+  }
 
   const hadFactorBefore = await hasVerifiedFactor(userId);
   const updated = await db
@@ -239,6 +253,7 @@ export async function completeTotpEnrollment(
     .returning({ id: mfaFactors.id });
   if (updated.length === 0) return { ok: false, reason: "not_found" };
   auditSecurity("mfa_factor_added", { userId, result: "success", details: { factorId, type: "totp" } });
+  await notifyFactorAdded(userId, "totp");
 
   // Premier facteur : les codes de secours sont livrés maintenant, une seule fois.
   const needCodes = !hadFactorBefore || (await countUnusedBackupCodes(userId)) === 0;
@@ -252,7 +267,12 @@ export async function completePasskeyEnrollment(
   userId: string,
   response: unknown,
   name?: string,
+  emailCode?: string,
 ): Promise<CompleteEnrollmentResult> {
+  // Preuve e-mail vérifiée avant l'attestation : le défi WebAuthn n'est pas consommé en cas de refus.
+  if ((await needsEnrollmentProof(userId)) && !(await consumeEnrollmentProof(userId, emailCode))) {
+    return { ok: false, reason: "email_proof" };
+  }
   const verified = await verifyPasskeyRegistration(userId, response);
   if (!verified.ok) return { ok: false, reason: "invalid" };
 
@@ -272,6 +292,7 @@ export async function completePasskeyEnrollment(
     result: "success",
     details: { factorId: row.id, type: "passkey" },
   });
+  await notifyFactorAdded(userId, "passkey");
 
   const needCodes = !hadFactorBefore || (await countUnusedBackupCodes(userId)) === 0;
   return needCodes ? { ok: true, backupCodes: await generateBackupCodes(userId) } : { ok: true };

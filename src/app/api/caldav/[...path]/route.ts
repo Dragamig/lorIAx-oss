@@ -11,6 +11,7 @@ import {
   CalDavApiKeyRequiredError,
 } from "@/lib/calendar/caldav-server";
 
+import logger from "@/lib/logger";
 function isCaldavEnabled(): boolean {
   return process.env.CALDAV_ENABLED === "true";
 }
@@ -124,7 +125,7 @@ async function handleRequest(
         return new NextResponse("Method not allowed", { status: 405 });
     }
   } catch (error) {
-    console.error('CalDAV error:', error);
+    logger.error({ err: error }, 'CalDAV error:');
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

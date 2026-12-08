@@ -4,6 +4,7 @@ import type { NextRequest } from "next/server";
 const requireOrgScoped = vi.fn();
 const dbLimit = vi.fn();
 
+vi.mock("@/lib/ai/classification-sources", () => ({ isDatabaseAllowedForLocality: async () => true }));
 vi.mock("@/lib/auth/require-org-scoped", () => {
   class OrgScopeError extends Error {
     constructor(public response: unknown, public reason: string) {

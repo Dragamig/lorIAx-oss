@@ -21,6 +21,7 @@ import { NextRequest } from "next/server";
 const h = vi.hoisted(() => ({
   getSessionUser: vi.fn(),
   getRequestOrgId: vi.fn(),
+  canAccess: vi.fn(async () => true),
   selectQueue: [] as unknown[][],
   selectCalls: { count: 0 },
   updateCalls: { count: 0 },
@@ -46,6 +47,7 @@ function chain(rows: unknown[]) {
 }
 
 vi.mock("@/lib/auth/get-user", () => ({ getSessionUser: h.getSessionUser }));
+vi.mock("@/lib/chat/channel-access", () => ({ canAccessChannel: h.canAccess }));
 vi.mock("@/lib/org/get-request-org", () => ({ getRequestOrgId: h.getRequestOrgId }));
 vi.mock("@/lib/db", () => ({
   db: {
@@ -145,14 +147,22 @@ describe("Chat : suppression d'un message d'une autre organisation (AZ-06)", () 
   });
 });
 
+describe("Chat : suppression par un ex-membre (R9)", () => {
+  it("403 et aucun effet quand l'appartenance réelle au canal est perdue", async () => {
+    h.getSessionUser.mockResolvedValue(AUTEUR);
+    queue([MESSAGE], [{ organizationId: "org-victime" }]);
+    h.getRequestOrgId.mockResolvedValue("org-victime");
+    h.canAccess.mockResolvedValueOnce(false);
+    const res = await DELETE(req(), ctx);
+    expect(res.status).toBe(403);
+    attendreAucunEffetDeBord();
+  });
+});
+
 describe("Chat : usage légitime préservé", () => {
   it("soft-supprime le message de son auteur, membre du canal, dans la même organisation", async () => {
     h.getSessionUser.mockResolvedValue(AUTEUR);
-    queue(
-      [MESSAGE],
-      [{ organizationId: "org-victime" }],
-      [{ channelId: "chan-victime" }]
-    );
+    queue([MESSAGE], [{ organizationId: "org-victime" }]);
     h.getRequestOrgId.mockResolvedValue("org-victime");
 
     const res = await DELETE(req(), ctx);

@@ -4,6 +4,9 @@ import logger from "@/lib/logger";
 import { webhooks, webhookDeliveries, users, spaces } from "@/lib/db/schema";
 import { eq, and, sql } from "drizzle-orm";
 import { safeExternalFetch } from "@/lib/security/outbound-fetch";
+import { decryptIfEncrypted } from "@/lib/crypto";
+import { secretContext } from "@/lib/crypto-format";
+import { webhookOwnerMayReceive } from "./recipient-access";
 
 const MAX_FAILURES = 10;
 const RETRY_DELAYS = [10_000, 60_000, 300_000]; // 10s, 60s, 5min
@@ -126,7 +129,7 @@ async function doDispatch(
     );
 
   // Filter by event type and optionally by spaceId
-  const matching = activeWebhooks.filter((wh) => {
+  const candidates = activeWebhooks.filter((wh) => {
     const events = (wh.events as string[]) || [];
     if (!events.includes(eventType)) return false;
     // Un webhook déclaré sur un espace ne reçoit que les événements de cet
@@ -134,6 +137,16 @@ async function doDispatch(
     if (wh.spaceId && wh.spaceId !== spaceId) return false;
     return true;
   });
+
+  // Droit de lecture du propriétaire du webhook, à chaque livraison.
+  const matching: typeof candidates = [];
+  for (const wh of candidates) {
+    try {
+      if (await webhookOwnerMayReceive(wh, data, organizationId)) matching.push(wh);
+    } catch (err) {
+      logger.error({ err, webhookId: wh.id }, "[webhook] Contrôle d'accès en échec, livraison abandonnée");
+    }
+  }
 
   if (matching.length === 0) return;
 
@@ -147,7 +160,9 @@ async function doDispatch(
 
   // Deliver to each webhook
   for (const wh of matching) {
-    deliverWebhook(wh, payload);
+    void deliverWebhook(wh, payload).catch((err) => {
+      logger.error({ err, webhookId: wh.id }, "[webhook] Livraison en échec inattendu");
+    });
   }
 }
 
@@ -157,7 +172,32 @@ async function deliverWebhook(
   attempt = 1
 ): Promise<void> {
   const payloadStr = JSON.stringify(payload);
-  const signature = signPayload(payloadStr, webhook.secret);
+  let signature: string;
+  try {
+    signature = signPayload(payloadStr, decryptIfEncrypted(webhook.secret, secretContext("webhooks", "secret", webhook.id)));
+  } catch {
+    // Secret illisible (ENCRYPTION_KEY absente ou changée sans clé précédente) :
+    // défaut côté serveur, pas du destinataire. Ni message d'erreur brut (il
+    // pourrait citer la valeur), ni échec compté, ni désactivation, ni nouvel essai.
+    logger.error(
+      { webhookId: webhook.id },
+      "[webhook] Secret illisible (clé de chiffrement), livraison marquée en échec",
+    );
+    await db
+      .insert(webhookDeliveries)
+      .values({
+        webhookId: webhook.id,
+        eventType: payload.event,
+        payload,
+        statusCode: null,
+        responseBody: "Secret illisible : clé de chiffrement absente ou modifiée",
+        attempts: attempt,
+      })
+      .catch((err) => {
+        logger.error({ err, webhookId: webhook.id }, "[webhook] Enregistrement de la livraison impossible");
+      });
+    return;
+  }
 
   let statusCode: number | null = null;
   let responseBody: string | null = null;
@@ -247,7 +287,9 @@ async function deliverWebhook(
   // Retry if possible
   if (nextRetryAt && attempt < RETRY_DELAYS.length + 1) {
     setTimeout(() => {
-      deliverWebhook(webhook, payload, attempt + 1);
+      void deliverWebhook(webhook, payload, attempt + 1).catch((err) => {
+        logger.error({ err, webhookId: webhook.id }, "[webhook] Nouvel essai en échec inattendu");
+      });
     }, retryDelay);
   }
 }

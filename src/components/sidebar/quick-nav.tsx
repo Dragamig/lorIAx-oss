@@ -23,6 +23,7 @@ import {
   LibraryBig,
   Presentation,
 } from "lucide-react";
+import { backgroundFetchInit } from "@/lib/auth/background-request";
 
 interface QuickNavProps {
   pathname: string;
@@ -36,7 +37,7 @@ export function QuickNav({ pathname, user }: QuickNavProps) {
   const t = useTranslations("shell.quickNav");
   const { data } = useSWR<{ tasks: { status: string }[] }>(
     "/api/tasks/my",
-    (url: string) => fetch(url).then((r) => r.json()),
+    (url: string) => fetch(url, backgroundFetchInit).then((r) => r.json()),
     { refreshInterval: 30000 }
   );
   const { data: caps } = useSWR<{ modules?: string[] }>(

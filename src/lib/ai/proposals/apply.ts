@@ -18,6 +18,7 @@ import { beforeOf, dispatchProposalRowEvents, type RowEvent } from "./row-events
 import { claimForApply, getOwnProposal } from "./store";
 import type { Freshness, ProposalPayload, RowFingerprint, UndoSnapshot } from "./types";
 
+import logger from "@/lib/logger";
 /** `overrides[groupId][columnId]` = rowId dont la valeur est retenue ; `excludedGroupIds` : groupes de fusion écartés. */
 export type ApplyBody = { overrides?: Record<string, Record<string, string>>; excludedGroupIds?: string[] };
 
@@ -266,7 +267,7 @@ async function writeProposal(
 
 function failureMessage(e: unknown): string {
   if (e instanceof ApplyWriteError || e instanceof RowBatchError || e instanceof MediaCellError) return e.message;
-  console.error("[ai-proposals] échec d'application", e);
+  logger.error({ err: e }, "[ai-proposals] échec d'application");
   return GENERIC_FAILURE;
 }
 
@@ -355,6 +356,6 @@ async function safeClose(id: string, set: Partial<typeof aiProposals.$inferInser
   try {
     await closeApplying(id, set);
   } catch (e) {
-    console.error("[ai-proposals] clôture impossible", e);
+    logger.error({ err: e }, "[ai-proposals] clôture impossible");
   }
 }

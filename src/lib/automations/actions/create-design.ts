@@ -106,15 +106,18 @@ export const createDesignAction: ActionDefinition = {
     // Placeholders → valeurs interpolées (cells/variables/user/static).
     const values = cfg.bindings ? buildBindingPayload(cfg.bindings, ctx) : {};
 
-    const { design, name } = await instantiateDesignTemplate(cfg.templateId, values, { spaceId });
-    const { buffer, contentType, ext } = await renderDesign(design, { format: cfg.format });
-
     // Organisation : ancre de l'automatisation (l'espace cible, validé plus
     // haut, en fait partie). Sans ancre, refus explicite dans le journal.
     const anchor = await resolveAutomationAnchor(automation);
     if (!anchor) {
       throw new Error("create_design : organisation de l'automatisation indéterminable");
     }
+    const { design, name } = await instantiateDesignTemplate(cfg.templateId, values, {
+      spaceId,
+      orgId: anchor.organizationId,
+    });
+    const { buffer, contentType, ext } = await renderDesign(design, { format: cfg.format });
+
     const actorId = automation.createdBy ?? ctx.user?.id ?? null;
     if (!actorId) {
       throw new Error("create_design : aucun utilisateur identifiable pour verser l'image");

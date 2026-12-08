@@ -53,6 +53,8 @@ export interface DbData {
   description: string | null;
   columns: DbColumn[];
   rows: DbRow[];
+  /** Config de la vue kanban partagée par défaut (regroupement), lue avec la base. */
+  kanbanViewConfig?: Record<string, unknown> | null;
 }
 
 export interface DbListItem {

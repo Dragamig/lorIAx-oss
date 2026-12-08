@@ -10,6 +10,7 @@ import { getClientIp } from "@/lib/rate-limit";
 import { parseJson } from "@/lib/api/parse-json";
 import { z } from "zod";
 
+import logger from "@/lib/logger";
 const triggerSchema = z.object({ type: z.enum(["client", "technical", "full"]) }).strict();
 
 export async function POST(request: NextRequest) {
@@ -61,7 +62,7 @@ export async function POST(request: NextRequest) {
 
   // Fire and forget
   runBackupAsync(job.id, type).catch((err) => {
-    console.error(`[backup] Erreur inattendue pour le job ${job.id}:`, err);
+    logger.error({ err, jobId: job.id }, "[backup] Erreur inattendue pour le job");
   });
 
   auditLog("backup.trigger", user.id, { type, jobId: job.id }, getClientIp(request));

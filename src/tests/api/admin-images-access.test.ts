@@ -158,6 +158,7 @@ function uploadRequest(contenu: BlobPart, nom: string, type: string) {
   return new NextRequest("http://org-inexistante.example.com/api/admin/images", {
     method: "POST",
     body: fd,
+    headers: { "content-length": "1000" },
   });
 }
 

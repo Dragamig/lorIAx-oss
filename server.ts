@@ -8,7 +8,17 @@ import { ChatServer } from "./src/lib/chat/chat-server";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import logger, { shutdownLogShipping } from "./src/lib/logger";
 import { INCLUDED_MODULE_IDS } from "./src/lib/modules/registry.generated";
+import { poolOptions } from "./src/lib/db/connection";
+import {
+  checkWsOrigin,
+  chatMaxPayload,
+  collabMaxPayload,
+  createUpgradeLimiter,
+  wsClientIp,
+  WS_PATHS,
+} from "./src/lib/realtime/ws-guard";
 
 const dev = process.env.NODE_ENV !== "production";
 const hostname = process.env.HOSTNAME || "0.0.0.0";
@@ -20,13 +30,15 @@ async function main() {
     ? path.join(__dirname, "src/lib/db/migrations")
     : path.join(__dirname, "migrations");
 
-  const migrationPool = new Pool({ connectionString: process.env.DATABASE_URL });
+  // Schema changes run with the migration role (MIGRATION_DATABASE_URL, falls
+  // back to DATABASE_URL), runtime queries with the application role.
+  const migrationPool = new Pool(poolOptions("migration"));
   const migrationDb = drizzle(migrationPool);
   try {
     await migrate(migrationDb, { migrationsFolder });
-    console.log("✓ Migrations appliquées");
+    logger.info("✓ Migrations appliquées");
   } catch (err) {
-    console.error("✗ Échec des migrations:", err);
+    logger.error({ err }, "✗ Échec des migrations:");
     process.exit(1);
   } finally {
     await migrationPool.end();
@@ -67,10 +79,7 @@ async function main() {
       };
       startRenderWorker();
     } catch (err) {
-      console.warn(
-        "[studiovideo] render-worker indisponible — rendu vidéo désactivé:",
-        err instanceof Error ? err.message : err,
-      );
+      logger.warn({ err }, "[studiovideo] render-worker indisponible : rendu vidéo désactivé:");
     }
   }
 
@@ -78,15 +87,15 @@ async function main() {
   const { Cron } = await import("croner");
   const { sendChatDigests } = await import("./src/lib/chat/chat-notifications");
   new Cron("0 8 * * *", async () => {
-    console.log("[chat-scheduler] Envoi des digests...");
-    await sendChatDigests().catch((err) => console.error("[chat-scheduler] Erreur:", err));
+    logger.info("[chat-scheduler] Envoi des digests...");
+    await sendChatDigests().catch((err) => logger.error({ err }, "[chat-scheduler] Erreur:"));
   });
 
   // Schedule daily message retention purge at 03:00
   const { purgeExpiredMessages } = await import("./src/lib/chat/retention");
   new Cron("0 3 * * *", async () => {
-    console.log("[chat-retention] Purge des messages expirés...");
-    await purgeExpiredMessages().catch((err) => console.error("[chat-retention] Erreur:", err));
+    logger.info("[chat-retention] Purge des messages expirés...");
+    await purgeExpiredMessages().catch((err) => logger.error({ err }, "[chat-retention] Erreur:"));
   });
 
   // Tick automatisations — toutes les minutes. Couvre les déclencheurs planifiés
@@ -107,14 +116,14 @@ async function main() {
 
   // Mailing : réarme les minuteries d'envoi différé perdues au redémarrage.
   const { armTimers: armMailTimers } = await import("./src/lib/mailing/tick");
-  await armMailTimers().catch((err) => console.error("[mailing-arm] Erreur:", err));
+  await armMailTimers().catch((err) => logger.error({ err }, "[mailing-arm] Erreur:"));
 
   // Indexation automatique de la KB d'aide : une passe différée après le boot
   // (fiches livrées par un déploiement), puis chaque nuit à 03:30. Idempotent
   // par hash de contenu. Désactivable : KB_INDEX_SCHEDULE=off.
   const { runKbIndexJob, isKbIndexScheduleDisabled } = await import("./src/lib/kb/kb-scheduler");
   if (isKbIndexScheduleDisabled()) {
-    console.log("[kb-index] Planification désactivée (KB_INDEX_SCHEDULE=off)");
+    logger.info("[kb-index] Planification désactivée (KB_INDEX_SCHEDULE=off)");
   } else {
     setTimeout(() => {
       void runKbIndexJob();
@@ -129,7 +138,7 @@ async function main() {
   // MEDIA_USAGE_SWEEP=off.
   const { runMediaUsageSweepJob, isMediaUsageSweepDisabled } = await import("./src/lib/media/usage-sweep");
   if (isMediaUsageSweepDisabled()) {
-    console.log("[media-usages] Balayage désactivé (MEDIA_USAGE_SWEEP=off)");
+    logger.info("[media-usages] Balayage désactivé (MEDIA_USAGE_SWEEP=off)");
   } else {
     new Cron("*/2 * * * *", () => runMediaUsageSweepJob());
     // Réconciliation quotidienne (B54) : retire les usages `content` dont la cible a disparu.
@@ -141,7 +150,7 @@ async function main() {
   // Désactivable : MEDIA_PURGE_DISABLED=1 (ou MEDIA_USAGE_SWEEP=off).
   const { runMediaPurgeJob, isMediaPurgeDisabled } = await import("./src/lib/media/purge-job");
   if (isMediaPurgeDisabled()) {
-    console.log("[media-purge] Purge planifiée désactivée (MEDIA_PURGE_DISABLED / MEDIA_USAGE_SWEEP=off)");
+    logger.info("[media-purge] Purge planifiée désactivée (MEDIA_PURGE_DISABLED / MEDIA_USAGE_SWEEP=off)");
   } else {
     new Cron("0 4 * * *", async () => { await runMediaPurgeJob(); }, { protect: true });
   }
@@ -150,7 +159,7 @@ async function main() {
   // media_texts, prise toutes les 2 minutes, non réentrante. Coupe-circuit : MEDIA_INDEX_DISABLED=1.
   const { runMediaIndexJob, isMediaIndexDisabled } = await import("./src/lib/media/ai/index-job");
   if (isMediaIndexDisabled()) {
-    console.log("[media-index] Indexation IA des médias désactivée (MEDIA_INDEX_DISABLED=1)");
+    logger.info("[media-index] Indexation IA des médias désactivée (MEDIA_INDEX_DISABLED=1)");
   } else {
     new Cron("*/2 * * * *", async () => { await runMediaIndexJob(); }, { protect: true });
   }
@@ -159,7 +168,7 @@ async function main() {
   // Désactivable : ROW_HISTORY_PURGE=off.
   const { runRowHistoryPurgeJob, isRowHistoryPurgeDisabled } = await import("./src/lib/databases/row-history-purge");
   if (isRowHistoryPurgeDisabled()) {
-    console.log("[row-history] Purge désactivée (ROW_HISTORY_PURGE=off)");
+    logger.info("[row-history] Purge désactivée (ROW_HISTORY_PURGE=off)");
   } else {
     new Cron("15 3 * * *", () => runRowHistoryPurgeJob(), { protect: true });
   }
@@ -168,7 +177,7 @@ async function main() {
   // Désactivable : AI_CONVERSATIONS_PURGE=off.
   const { runConversationsPurgeJob, isConversationsPurgeDisabled } = await import("./src/lib/ai/cinder/history/purge");
   if (isConversationsPurgeDisabled()) {
-    console.log("[ai-conversations] Purge désactivée (AI_CONVERSATIONS_PURGE=off)");
+    logger.info("[ai-conversations] Purge désactivée (AI_CONVERSATIONS_PURGE=off)");
   } else {
     new Cron("45 3 * * *", () => runConversationsPurgeJob(), { protect: true });
   }
@@ -178,9 +187,14 @@ async function main() {
 
   // Initialize Chat WebSocket server
   const chatServer = new ChatServer();
+  chatServer.startRevalidation();
 
-  // Create bare WebSocket server (no HTTP server — we handle upgrades manually)
-  const wss = new WebSocketServer({ noServer: true });
+  // Serveurs WebSocket nus (pas de serveur HTTP : les upgrades sont gérés à la main).
+  // Un par canal, chacun avec son plafond de taille de message (V17.3.1) : un message
+  // plus gros ferme la connexion (code 1009) avant tout traitement.
+  const chatWss = new WebSocketServer({ noServer: true, maxPayload: chatMaxPayload() });
+  const collabWss = new WebSocketServer({ noServer: true, maxPayload: collabMaxPayload() });
+  const upgradeLimiter = createUpgradeLimiter();
 
   // Create HTTP server
   const server = createServer((req, res) => {
@@ -204,31 +218,60 @@ async function main() {
   // Handle WebSocket upgrades
   server.on("upgrade", (req, socket, head) => {
     const { pathname } = parse(req.url || "", true);
+    const isKnown = (WS_PATHS as readonly string[]).includes(pathname ?? "");
+
+    if (!isKnown) {
+      // Dev : le HMR de Next.js passe par ici, il gère lui-même son upgrade.
+      // Production : aucun autre chemin WebSocket n'existe, la socket est détruite (F14).
+      if (!dev) socket.destroy();
+      return;
+    }
+
+    const originCheck = checkWsOrigin({ headers: req.headers, production: !dev });
+    if (!originCheck.ok) {
+      logger.warn({ reason: originCheck.reason, pathname }, "[ws] Upgrade refusé");
+      socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+
+    const ip = wsClientIp(req.headers, req.socket.remoteAddress) ?? "unknown";
+    if (!upgradeLimiter.allow(ip)) {
+      logger.warn({ ip }, "[ws] Débit d'upgrades dépassé");
+      socket.write("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 60\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
 
     if (pathname === "/ws/chat") {
-      wss.handleUpgrade(req, socket, head, (ws: WebSocket) => {
+      chatWss.handleUpgrade(req, socket, head, (ws: WebSocket) => {
         chatServer.handleConnection(ws);
       });
       return;
     }
 
-    if (pathname === "/ws/collab") {
-      // Upgrade to WebSocket, then pass to Hocuspocus
-      wss.handleUpgrade(req, socket, head, (ws: WebSocket) => {
-        hocuspocus.handleConnection(ws, req);
-      });
-    }
-    // Other upgrades (Next.js HMR in dev) are handled by Next.js itself
+    // /ws/collab : upgrade WebSocket puis passage à Hocuspocus
+    collabWss.handleUpgrade(req, socket, head, (ws: WebSocket) => {
+      hocuspocus.handleConnection(ws, req);
+    });
   });
 
   server.listen(port, hostname, () => {
-    console.log(`> LorIAx server ready on http://${hostname}:${port}`);
-    console.log(`> Collaboration WebSocket on ws://${hostname}:${port}/ws/collab`);
-    console.log(`> Mode: ${dev ? "development" : "production"}`);
+    logger.info({ hostname, port }, "LorIAx server ready");
+    logger.info({ hostname, port, path: "/ws/collab" }, "Collaboration WebSocket ready");
+    logger.info({ mode: dev ? "development" : "production" }, "Server mode");
+  });
+}
+
+// Arrêt : vide la file d'expédition des journaux (lignes d'audit des dernières secondes),
+// en 3 s au plus, puis ré-émet le signal pour garder le code de sortie par défaut.
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.once(signal, () => {
+    void shutdownLogShipping(3_000).finally(() => process.kill(process.pid, signal));
   });
 }
 
 main().catch((err) => {
-  console.error("Failed to start server:", err);
+  logger.error({ err }, "Failed to start server:");
   process.exit(1);
 });

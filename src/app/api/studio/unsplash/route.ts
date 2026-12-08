@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { imageProviders } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { decrypt } from "@/lib/crypto";
+import { secretContext } from "@/lib/crypto-format";
 
 /**
  * Proxy Unsplash porté par la clé d'API de l'organisation.
@@ -29,11 +30,11 @@ interface UnsplashPhoto {
 async function getUnsplashKey(orgId: string): Promise<string | null> {
   try {
     const [row] = await db
-      .select({ apiKeyEnc: imageProviders.apiKeyEnc, isEnabled: imageProviders.isEnabled })
+      .select({ id: imageProviders.id, apiKeyEnc: imageProviders.apiKeyEnc, isEnabled: imageProviders.isEnabled })
       .from(imageProviders)
       .where(and(eq(imageProviders.organizationId, orgId), eq(imageProviders.name, "unsplash")))
       .limit(1);
-    if (row?.isEnabled && row.apiKeyEnc) return decrypt(row.apiKeyEnc);
+    if (row?.isEnabled && row.apiKeyEnc) return decrypt(row.apiKeyEnc, secretContext("image_providers", "api_key_enc", row.id));
   } catch { /* fallback */ }
   return process.env.UNSPLASH_ACCESS_KEY ?? null;
 }

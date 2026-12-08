@@ -7,6 +7,20 @@ import { requireOrgScoped, OrgScopeError } from "@/lib/auth/require-org-scoped";
 import { getLanguageModel, getDefaultProvider } from "@/lib/ai/provider";
 import { checkBaseAIQuota } from "@/lib/ai/base-ai-quota";
 import { logAIUsage } from "@/lib/ai/usage-logger";
+import { safeErrorResponse } from "@/lib/api/safe-error";
+import {
+  isClassificationAllowed,
+  CLASSIFICATION_REFUSAL_MESSAGE,
+  type ProviderLocality,
+} from "@/lib/ai/classification-policy";
+import { spaceClassifications } from "@/lib/ai/classification-sources";
+
+/**
+ * Nature du fournisseur de ce chemin : le modèle vient de l'environnement
+ * (`getLanguageModel()`), sans attribut de localité posé par un administrateur.
+ * Fail-closed (V14.2.3) : « cloud ».
+ */
+const PROVIDER_LOCALITY: ProviderLocality = "cloud";
 
 /**
  * Phase 7 — IA création de base (option luxe).
@@ -100,6 +114,22 @@ export async function POST(request: NextRequest) {
         { status: 429 },
       );
     }
+    // V14.2.3 (R6) : la base à créer hérite de la classification de son espace ;
+    // au-delà du plafond du fournisseur, rien n'est envoyé au modèle.
+    const targetSpaceId = String(body.spaceId ?? "");
+    if (!targetSpaceId) {
+      return NextResponse.json({ error: "spaceId requis" }, { status: 400 });
+    }
+    try {
+      await requireOrgScoped({ resource: { type: "space", id: targetSpaceId }, minPermission: "editor" });
+    } catch (e) {
+      if (e instanceof OrgScopeError) return e.response;
+      throw e;
+    }
+    const level = (await spaceClassifications([targetSpaceId])).get(targetSpaceId) ?? "secret";
+    if (!isClassificationAllowed(level, PROVIDER_LOCALITY)) {
+      return NextResponse.json({ error: CLASSIFICATION_REFUSAL_MESSAGE }, { status: 403 });
+    }
     const description = String(body.description ?? "").trim();
     if (!description || description.length < 10) {
       return NextResponse.json(
@@ -147,15 +177,11 @@ Règles :
         status: "error",
         errorMessage: err instanceof Error ? err.message : String(err),
       });
-      return NextResponse.json(
-        {
-          error:
-            err instanceof Error
-              ? `Erreur génération IA : ${err.message}`
-              : "Erreur génération IA",
-        },
-        { status: 502 }
-      );
+      return safeErrorResponse(err, {
+        context: "api/databases/ai-generate",
+        status: 502,
+        message: "Erreur génération IA.",
+      });
     }
   }
 

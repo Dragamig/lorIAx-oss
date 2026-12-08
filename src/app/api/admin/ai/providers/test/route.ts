@@ -9,9 +9,11 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { aiProviders } from "@/lib/db/schema";
 import { decrypt } from "@/lib/crypto";
+import { secretContext } from "@/lib/crypto-format";
 import { hasGlobalRole, INSTANCE_ADMIN_ONLY_MESSAGE } from "@/lib/auth/rbac";
 import { resolveProviderScope } from "../scope";
 
+import logger from "@/lib/logger";
 /**
  * Constat INJ-24 (audit du 2026-08-19) : cette route relaie `apiBaseUrl`
  * (fourni par l'admin, souvent une passerelle interne type Ollama/vLLM) sans
@@ -156,7 +158,7 @@ export async function POST(request: NextRequest) {
     apiKey = null;
     if (provider.apiKeyEnc) {
       try {
-        apiKey = decrypt(provider.apiKeyEnc);
+        apiKey = decrypt(provider.apiKeyEnc, secretContext("ai_providers", "api_key_enc", provider.id));
       } catch {
         return NextResponse.json(
           { success: false, error: "Clé du fournisseur illisible" },
@@ -226,7 +228,7 @@ export async function POST(request: NextRequest) {
       response: result.text.trim(),
     });
   } catch (err: unknown) {
-    console.error("[admin/ai/providers/test] échec de la requête sortante :", err);
+    logger.error({ err }, "[admin/ai/providers/test] échec de la requête sortante :");
     return NextResponse.json(
       { success: false, error: genericOutboundErrorMessage(err) },
       { status: 200 }

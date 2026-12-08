@@ -25,6 +25,50 @@ export function sanitizeMailHtml(html: string): string {
   });
 }
 
+// Profil du courriel d'automatisme : gabarits rédigés par l'auteur (titres,
+// tableaux, couleurs). Les valeurs substituées sont déjà échappées en amont.
+const AUTOMATION_TAGS = [
+  ...ALLOWED_TAGS,
+  "b", "i", "h1", "h2", "h3", "h4", "h5", "h6",
+  "table", "thead", "tbody", "tfoot", "tr", "td", "th", "hr", "pre", "code", "img",
+];
+const SAFE_LENGTH = [/^-?\d+(\.\d+)?(px|em|rem|%|pt)?$/];
+const SAFE_COLOR = [/^#[0-9a-f]{3,8}$/i, /^[a-z]+$/i, /^rgba?\([\d\s,.%]+\)$/i];
+const AUTOMATION_STYLES = {
+  "*": {
+    color: SAFE_COLOR,
+    "background-color": SAFE_COLOR,
+    "font-size": SAFE_LENGTH,
+    "font-weight": [/^(normal|bold|[1-9]00)$/],
+    "font-style": [/^(normal|italic)$/],
+    "text-align": [/^(left|right|center|justify)$/],
+    "text-decoration": [/^(none|underline|line-through)$/],
+    padding: [/^[\d\s.a-z%]+$/],
+    margin: [/^[\d\s.a-z%-]+$/],
+    border: [/^[\w\s#.,()%-]+$/],
+    width: SAFE_LENGTH,
+  },
+};
+
+export function sanitizeAutomationEmailHtml(html: string): string {
+  return sanitizeHtml(html, {
+    allowedTags: AUTOMATION_TAGS,
+    allowedAttributes: {
+      "*": ["style"],
+      a: ["href", "target", "rel"],
+      img: ["src", "alt", "width", "height"],
+      td: ["colspan", "rowspan"],
+      th: ["colspan", "rowspan"],
+    },
+    allowedStyles: AUTOMATION_STYLES,
+    allowedSchemes: ["http", "https", "mailto"],
+    allowedSchemesByTag: { img: ["https"] },
+    allowProtocolRelative: false,
+    disallowedTagsMode: "discard",
+    transformTags: { a: sanitizeHtml.simpleTransform("a", { target: "_blank", rel: "noopener noreferrer" }) },
+  });
+}
+
 const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": " " };
 
 export function htmlToText(html: string): string {

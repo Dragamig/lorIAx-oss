@@ -30,6 +30,12 @@ import { createColumnNamer, dropOldSimulatedTraces, recordImportItem } from "./i
 import { markSubmissionDone, releaseSubmission, reserveSubmission } from "./submission-claims";
 import { TallyError } from "./client";
 
+import logger from "@/lib/logger";
+/** Message d'erreur borné à 200 caractères, sans pile : un message Tally peut citer des réponses. */
+function truncatedErr(e: unknown): { message: string } {
+  return { message: (e instanceof Error ? e.message : String(e)).slice(0, 200) };
+}
+
 export const IMPORT_CAP = 2_000;
 export const REAL_PAUSE_MS = 600;
 export const SIMULATE_PAUSE_MS = 150;
@@ -180,7 +186,7 @@ export async function startImport(p: {
   }
   const run = () =>
     runImport(job.id, p.automation, p.actor).catch(async (err) => {
-      console.error("[tally-import] échec", err instanceof Error ? err.message.slice(0, 200) : "inconnu");
+      logger.error({ err: truncatedErr(err) }, "[tally-import] échec");
       await db
         .update(tallyImports)
         .set({ status: "failed", errorMessage: "Erreur interne pendant l'import", updatedAt: new Date() })
@@ -322,14 +328,14 @@ export async function runImport(
         }
         await recordImportItem({
           importId, submissionId: sub.id, position: position++, body, ok, steps, error: failure, runId, real, nameColumns,
-        }).catch((e) => console.error("[tally-import] détail non enregistré", e instanceof Error ? e.message : "inconnu"));
+        }).catch((e) => logger.error({ err: truncatedErr(e) }, "[tally-import] détail non enregistré"));
         await flush();
         if (pauseMs > 0) await sleepMs(pauseMs);
       }
     }
   } catch (err) {
     finalStatus = "failed";
-    console.error("[tally-import] erreur", err instanceof Error ? err.message.slice(0, 200) : "inconnue");
+    logger.error({ err: truncatedErr(err) }, "[tally-import] erreur");
     errorMessage = publicImportError(err);
   } finally {
     clearInterval(heartbeat);

@@ -55,13 +55,6 @@ const configSchema = z.object({
   classification: z.enum(["public", "internal", "confidential", "secret"]).optional(),
 });
 
-const MAX_HOMONYM_ATTEMPTS = 100;
-
-function isUniqueViolation(err: unknown): boolean {
-  const e = err as { code?: string; cause?: { code?: string } } | null;
-  return e?.code === "23505" || e?.cause?.code === "23505";
-}
-
 async function prepare(
   actionConfig: Record<string, unknown>,
   automation: AutomationRow,
@@ -161,28 +154,18 @@ export const createDocumentAction: ActionDefinition = {
       content = tpl.markdown;
     }
 
-    // L'index unique (space_id, file_path) rejette un titre de même slug : sur
-    // 23505 on retente avec « titre 2 », « titre 3 »… (la ligne est réservée
-    // avant toute écriture git, une tentative perdue ne touche à aucun fichier).
-    let created;
-    for (let n = 1; ; n++) {
-      try {
-        created = await createDocument({
-          spaceId,
-          title: n === 1 ? title : `${title} ${n}`,
-          content,
-          parentId: cfg.parentId ? interpolate(cfg.parentId, ctx) : null,
-          classification: cfg.classification,
-          createdBy,
-          authorName: ctx.user?.name ?? "LorIAx Workflow",
-          authorEmail: ctx.user?.email ?? "workflow@loriax.local",
-          activitySource: "automation",
-        });
-        break;
-      } catch (err) {
-        if (!isUniqueViolation(err) || n >= MAX_HOMONYM_ATTEMPTS) throw err;
-      }
-    }
+    // Homonyme : createDocument réserve un chemin unique (suffixe d'id).
+    const created = await createDocument({
+      spaceId,
+      title,
+      content,
+      parentId: cfg.parentId ? interpolate(cfg.parentId, ctx) : null,
+      classification: cfg.classification,
+      createdBy,
+      authorName: ctx.user?.name ?? "LorIAx Workflow",
+      authorEmail: ctx.user?.email ?? "workflow@loriax.local",
+      activitySource: "automation",
+    });
 
     return { createdDocument: { id: created.id, title: created.title } };
   },

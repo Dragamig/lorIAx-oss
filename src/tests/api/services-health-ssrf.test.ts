@@ -16,6 +16,12 @@ vi.mock("@/lib/auth/get-user", () => ({
   getSessionUser: vi.fn(async () => ({ id: "u1", globalRole: "super_admin" })),
 }));
 vi.mock("@/lib/auth/rbac", () => ({ hasGlobalRole: () => true }));
+vi.mock("@/lib/crypto", () => ({
+  decryptIfEncrypted: (v: string) => {
+    if (v.startsWith("v1:")) throw new Error("Échec du déchiffrement");
+    return v;
+  },
+}));
 vi.mock("@/lib/db", () => ({
   db: {
     select: () => ({
@@ -29,6 +35,7 @@ vi.mock("@/lib/security/url-validator-server", async (orig) => ({
   ...(await orig<typeof import("@/lib/security/url-validator-server")>()),
   resolvePublicAddresses: h.resolve,
   assertPublicHostname: h.resolve,
+  resolveNonMetadataAddresses: h.resolve,
 }));
 
 import { GET } from "@/app/api/admin/services/health/route";
@@ -73,5 +80,18 @@ describe("GET /api/admin/services/health", () => {
     const body = await (await GET()).json();
     expect(probed().some((u) => u.startsWith("http://whisper.internal:9000"))).toBe(true);
     expect(body.whisper.status).toBe("up");
+  });
+
+  it("secret LiveKit illisible : la sonde passe en down, le contrôle ne plante pas", async () => {
+    h.settings = {
+      livekit: {
+        livekitUrl: "wss://livekit.example.org",
+        livekitApiKey: "v1:aaaaaaaaaaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:cc",
+        livekitApiSecret: "v1:aaaaaaaaaaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:cc",
+      },
+    };
+    const res = await GET();
+    expect(res.status).toBe(200);
+    expect((await res.json()).livekit.status).toBe("down");
   });
 });

@@ -6,42 +6,44 @@ import { validateExternalUrl } from "@/lib/security/url-validator";
 import { safeExternalFetch, OutboundRequestError } from "@/lib/security/outbound-fetch";
 import { checkRateLimitAsync, RATE_LIMITS, getClientIpOrNull } from "@/lib/rate-limit";
 import logger from "@/lib/logger";
+import { BoundedTtlCache } from "@/lib/cache/bounded-ttl-cache";
 
-// Borne de taille raisonnable pour une page HTML récupérée (10 Mo).
-const MAX_PREVIEW_BYTES = 10 * 1024 * 1024;
+// Borne de taille d'une page HTML récupérée : les métadonnées tiennent dans les premiers Mio.
+const MAX_PREVIEW_BYTES = 2 * 1024 * 1024;
+/** Longueurs maximales des champs mis en cache. */
+const MAX_TITLE = 300;
+const MAX_DESCRIPTION = 1000;
+const MAX_URL_FIELD = 2048;
+/** Plafond de mémoire du cache : 8 Mio. */
+const MAX_CACHE_BYTES = 8 * 1024 * 1024;
+
+function clip(value: string | null | undefined, max: number): string | null {
+  return value ? value.slice(0, max) : null;
+}
 
 /** Strip HTML tags and decode common entities to prevent stored XSS via metadata. */
 function stripHtml(value: string | undefined | null): string | undefined {
   if (!value) return undefined;
-  // Decode entities first (&amp; last to avoid double unescaping), then strip tags until stable.
-  let out = value
+  return value
+    .replace(/<[^>]*>/g, "")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&")
     .replace(/&quot;/g, '"')
-    .replace(/&#x27;/g, "'")
-    .replace(/&amp;/g, "&");
-  let prev: string;
-  do {
-    prev = out;
-    out = out.replace(/<[^>]*>/g, "");
-  } while (out !== prev);
-  return out.replace(/[<>]/g, "");
+    .replace(/&#x27;/g, "'");
 }
 
 // Cache en mémoire avec TTL de 24h
 const CACHE_TTL = 24 * 60 * 60 * 1000;
-const previewCache = new Map<
-  string,
-  { data: Record<string, string | null>; expiresAt: number }
->();
+const MAX_CACHE_ENTRIES = 1000;
+const previewCache = new BoundedTtlCache<Record<string, string | null>>(
+  MAX_CACHE_ENTRIES,
+  CACHE_TTL,
+  { maxBytes: MAX_CACHE_BYTES },
+);
 
 // Nettoyage périodique (toutes les heures)
-setInterval(() => {
-  const now = Date.now();
-  for (const [key, entry] of previewCache) {
-    if (entry.expiresAt <= now) previewCache.delete(key);
-  }
-}, 60 * 60 * 1000).unref();
+setInterval(() => previewCache.purgeExpired(), 60 * 60 * 1000).unref();
 
 const linkPreviewSchema = z.object({ url: z.string().max(2048) }).strict();
 
@@ -85,8 +87,8 @@ export async function POST(request: NextRequest) {
 
   // Vérifier le cache
   const cached = previewCache.get(parsedUrl.href);
-  if (cached && cached.expiresAt > Date.now()) {
-    return NextResponse.json(cached.data);
+  if (cached) {
+    return NextResponse.json(cached);
   }
 
   try {
@@ -145,17 +147,14 @@ export async function POST(request: NextRequest) {
     }
 
     const result = {
-      title: stripHtml(metadata.title) || null,
-      description: stripHtml(metadata.description) || null,
-      image: safeImage,
-      url: metadata.url || parsedUrl.href,
+      title: clip(stripHtml(metadata.title), MAX_TITLE),
+      description: clip(stripHtml(metadata.description), MAX_DESCRIPTION),
+      image: clip(safeImage, MAX_URL_FIELD),
+      url: clip(metadata.url || parsedUrl.href, MAX_URL_FIELD) ?? parsedUrl.href.slice(0, MAX_URL_FIELD),
     };
 
     // Stocker en cache
-    previewCache.set(parsedUrl.href, {
-      data: result,
-      expiresAt: Date.now() + CACHE_TTL,
-    });
+    if (parsedUrl.href.length <= MAX_URL_FIELD) previewCache.set(parsedUrl.href, result);
 
     return NextResponse.json(result);
   } catch (err: unknown) {

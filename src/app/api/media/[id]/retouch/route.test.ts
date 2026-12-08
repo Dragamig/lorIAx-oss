@@ -19,7 +19,7 @@ function post(fields: Record<string, string> = { name: "r", spaceId: SP }, file:
   const fd = new FormData();
   if (file) fd.set("file", file);
   for (const [k, v] of Object.entries(fields)) fd.set(k, v);
-  return POST(new Request(`http://x/api/media/${id}/retouch`, { method: "POST", body: fd }) as never, {
+  return POST(new Request(`http://x/api/media/${id}/retouch`, { method: "POST", body: fd, headers: { "content-length": "1000" } }) as never, {
     params: Promise.resolve({ id }),
   });
 }

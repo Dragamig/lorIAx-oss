@@ -13,6 +13,8 @@ import {
   Calendar,
   CheckSquare,
   Image as ImageIcon,
+  Zap,
+  CalendarX,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { VizHashAvatar } from "@/components/ui/vizhash-avatar";
@@ -22,6 +24,7 @@ import {
   DropdownMenuContent,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import { backgroundFetchInit } from "@/lib/auth/background-request";
 
 interface NotificationActor {
   id: string;
@@ -32,7 +35,7 @@ interface NotificationActor {
 
 interface Notification {
   id: string;
-  type: "mention" | "comment" | "reply" | "share" | "calendar_reminder" | "calendar_invitation" | "task_assigned" | "chat_message" | "media";
+  type: "mention" | "comment" | "reply" | "share" | "calendar_reminder" | "calendar_invitation" | "task_assigned" | "chat_message" | "media" | "automation" | "meeting_room_cancelled";
   title: string;
   message: string | null;
   read: boolean;
@@ -55,6 +58,8 @@ const typeIcons: Record<Notification["type"], typeof Bell> = {
   task_assigned: CheckSquare,
   chat_message: MessageSquare,
   media: ImageIcon,
+  automation: Zap,
+  meeting_room_cancelled: CalendarX,
 };
 
 function getTimeAgo(
@@ -84,7 +89,7 @@ export function NotificationsDropdown() {
 
   const loadNotifications = useCallback(async () => {
     try {
-      const res = await fetch("/api/notifications?limit=20");
+      const res = await fetch("/api/notifications?limit=20", backgroundFetchInit);
       if (!res.ok) return;
       const data = await res.json();
       setNotifications(data.notifications);
@@ -194,7 +199,7 @@ export function NotificationsDropdown() {
         ) : (
           <div className="flex flex-col">
             {notifications.map((notification) => {
-              const Icon = typeIcons[notification.type];
+              const Icon = typeIcons[notification.type] ?? Bell;
               return (
                 <button
                   key={notification.id}

@@ -6,7 +6,7 @@ import { getSessionUser } from "@/lib/auth/get-user";
 import { checkDocumentViewAccess } from "@/lib/auth/check-access";
 import { getRequestOrgId } from "@/lib/org/get-request-org";
 import { readDocument } from "@/lib/storage/filesystem";
-import { SignJWT } from "jose";
+import { signWsToken } from "@/lib/collab/sign-ws-token";
 import DocumentPageClient from "./document-page-client";
 
 // PERF-12 — Server Component : pré-charge le document et le ws-token
@@ -55,10 +55,6 @@ export default async function DocumentPage({
     : true; // default: enabled
 
   // Lire le contenu + générer le ws-token en parallèle
-  const wsSecret = process.env.NEXTAUTH_SECRET;
-  if (!wsSecret) {
-    throw new Error("NEXTAUTH_SECRET est obligatoire pour signer les tokens WebSocket");
-  }
   // Organisation courante (sous-domaine) embarquée dans le jeton WebSocket :
   // le canal Hocuspocus n'a pas d'en-tête `x-org-slug` et ne peut la résoudre.
   // checkDocumentViewAccess ci-dessus a déjà échoué si elle n'est pas résolue.
@@ -76,17 +72,7 @@ export default async function DocumentPage({
       }
       return "";
     })(),
-    new SignJWT({
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      globalRole: user.globalRole,
-      orgId: wsOrgId,
-    })
-      .setProtectedHeader({ alg: "HS256" })
-      .setIssuedAt()
-      .setExpirationTime("1h")
-      .sign(new TextEncoder().encode(wsSecret)),
+    signWsToken(user, { orgId: wsOrgId, expiresIn: "1h", audience: "collab" }),
   ]);
 
   const spaceClassification = (space?.classification || "internal") as "public" | "internal" | "confidential" | "secret";
@@ -138,7 +124,7 @@ export default async function DocumentPage({
   return (
     <DocumentPageClient
       initialDoc={initialDoc}
-      initialWsToken={collabEnabled ? wsToken : ""}
+      initialWsToken={collabEnabled ? (wsToken ?? "") : ""}
       spaceSlug={spaceSlug}
       breadcrumb={breadcrumbData}
     />

@@ -10,7 +10,7 @@ import { NextRequest } from "next/server";
 
 const state = vi.hoisted(() => ({
   updates: [] as Record<string, unknown>[],
-  keyRow: [] as unknown[],
+  keyRow: [{ globalRole: "viewer", name: "V", email: "v@x.test" }] as unknown[],
 }));
 
 const clearCache = vi.hoisted(() => vi.fn());
@@ -55,7 +55,7 @@ const req = (method: string, body: unknown) =>
 
 beforeEach(() => {
   state.updates = [];
-  state.keyRow = [];
+  state.keyRow = [{ globalRole: "viewer", name: "V", email: "v@x.test" }];
   clearCache.mockClear();
 });
 
@@ -70,6 +70,14 @@ describe("révocation de session par l'administration", () => {
     expect(clearCache).toHaveBeenCalledWith("00000067-0000-4000-8000-000000000067");
   });
 
+  it("un changement de rôle révoque aussi les clés d'API (item 53)", async () => {
+    const res = await PATCH(req("PATCH", { id: "00000067-0000-4000-8000-000000000067", globalRole: "viewer" }));
+    expect(res.status).toBe(200);
+    const { db } = await import("@/lib/db");
+    const { apiKeys } = await import("@/lib/db/schema");
+    expect(vi.mocked(db.update).mock.calls.some(([t]) => t === apiKeys)).toBe(true);
+    expect(state.updates.some((u) => "revokedAt" in u)).toBe(true);
+  });
   it("un renommage seul ne coupe pas les sessions", async () => {
     await PATCH(req("PATCH", { id: "00000067-0000-4000-8000-000000000067", name: "Nouveau nom" }));
     expect(state.updates.some((u) => "tokenInvalidatedAt" in u)).toBe(false);

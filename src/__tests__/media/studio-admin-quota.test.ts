@@ -66,7 +66,7 @@ describe("quota bloquant sur les routes d'images studio et admin", () => {
   it("POST /api/studio/images : 507 sans envoi S3 ni insertion", async () => {
     const { POST } = await import("@/app/api/studio/images/route");
     const res = await POST(
-      new NextRequest("http://localhost/api/studio/images", { method: "POST", body: form() })
+      new NextRequest("http://localhost/api/studio/images", { method: "POST", body: form(), headers: { "content-length": "1000" } })
     );
     expect(res.status).toBe(507);
     expect(h.uploadFile).not.toHaveBeenCalled();
@@ -77,7 +77,7 @@ describe("quota bloquant sur les routes d'images studio et admin", () => {
   it("POST /api/admin/images : 507 sans envoi S3 ni insertion", async () => {
     const { POST } = await import("@/app/api/admin/images/route");
     const res = await POST(
-      new NextRequest("http://localhost/api/admin/images", { method: "POST", body: form() })
+      new NextRequest("http://localhost/api/admin/images", { method: "POST", body: form(), headers: { "content-length": "1000" } })
     );
     expect(res.status).toBe(507);
     expect(h.uploadFile).not.toHaveBeenCalled();

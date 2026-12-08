@@ -28,6 +28,7 @@ const MAX_TABLE_CELLS = 50;
 const MAX_CHART_ROWS = 500;
 const MAX_CHART_COLUMNS = 50;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DATABASE_VIEW_MODES = ["table", "kanban"];
 const TASK_STATUSES = ["open", "in_progress", "done"];
 const LINK_DEFAULTS = { target: "_blank", rel: "noopener noreferrer nofollow", class: null };
 
@@ -124,6 +125,26 @@ function validateAttrs(type: string, node: Json, attrs: Json, path: string): voi
           fail("colwidth doit être null ou un tableau d'entiers de 1 à 2000", "colwidth");
         }
       }
+      break;
+    }
+    case "databaseBlock": {
+      if (typeof attrs.databaseId !== "string" || !UUID_RE.test(attrs.databaseId)) {
+        fail("databaseId doit être un UUID", "databaseId");
+      }
+      const viewMode = attrs.viewMode ?? "table";
+      if (!DATABASE_VIEW_MODES.includes(viewMode as string)) {
+        fail(`viewMode doit valoir : ${DATABASE_VIEW_MODES.join(", ")}`, "viewMode");
+      }
+      if (attrs.databaseName !== undefined && typeof attrs.databaseName !== "string") {
+        fail("databaseName doit être une chaîne", "databaseName");
+      }
+      // Seuls ces attributs passent : intent, readOnly, tri et filtre locaux sont retirés.
+      // databaseName est réécrit côté serveur avec le vrai nom de la base.
+      node.attrs = {
+        databaseId: attrs.databaseId,
+        viewMode,
+        ...(attrs.databaseName !== undefined ? { databaseName: attrs.databaseName } : {}),
+      };
       break;
     }
     case "chartBlock": {

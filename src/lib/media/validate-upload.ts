@@ -22,6 +22,64 @@ const TEXT_MIME_BY_EXT: Record<string, string> = {
   svg: "image/svg+xml",
 };
 
+/** Part maximale de caractères de contrôle (hors tabulation, retours) tolérée dans un texte. */
+const MAX_CONTROL_RATIO = 0.02;
+
+/** Signatures d'exécutables et d'archives refusées en tête d'un fichier texte. */
+const BINARY_SIGNATURES: number[][] = [
+  [0x4d, 0x5a], // MZ (exécutable Windows)
+  [0x7f, 0x45, 0x4c, 0x46], // ELF
+  [0x50, 0x4b, 0x03, 0x04], // PK (zip, docx, jar)
+  [0x50, 0x4b, 0x05, 0x06],
+  [0x1f, 0x8b], // gzip
+  [0x25, 0x50, 0x44, 0x46], // PDF
+  [0xca, 0xfe, 0xba, 0xbe], // Mach-O fat / classe Java
+];
+
+function startsWith(buffer: Buffer, sig: number[]): boolean {
+  return buffer.length >= sig.length && sig.every((b, i) => buffer[i] === b);
+}
+
+/**
+ * Contrôle de contenu d'un fichier texte (ASVS 5.0 L2, item 40) : seul un
+ * binaire déguisé est refusé. L'encodage n'est pas imposé : UTF-8 (avec ou
+ * sans BOM), UTF-16 avec BOM et Windows-1252 (CSV d'Excel) sont acceptés.
+ * Refus : signature d'exécutable ou d'archive, octets nuls (hors UTF-16 avec
+ * BOM), proportion excessive de caractères de contrôle.
+ */
+export function validateTextContent(buffer: Buffer): { ok: true } | { ok: false; error: string } {
+  if (BINARY_SIGNATURES.some((sig) => startsWith(buffer, sig))) {
+    return { ok: false, error: "Contenu texte invalide (fichier binaire)" };
+  }
+  let text: string;
+  if (startsWith(buffer, [0xff, 0xfe])) {
+    text = buffer.subarray(2).toString("utf16le");
+  } else if (startsWith(buffer, [0xfe, 0xff])) {
+    // Longueur impaire : `swap16` lèverait une exception (500 au lieu de 400).
+    if ((buffer.length - 2) % 2 !== 0) {
+      return { ok: false, error: "Contenu texte invalide (UTF-16 tronqué)" };
+    }
+    text = Buffer.from(buffer.subarray(2)).swap16().toString("utf16le");
+  } else {
+    if (buffer.includes(0)) {
+      return { ok: false, error: "Contenu texte invalide (octets nuls)" };
+    }
+    // Les octets hauts (accents Windows-1252 ou UTF-8) ne sont pas des caractères de contrôle.
+    text = buffer.toString("latin1");
+  }
+  if (text.length > 0) {
+    let control = 0;
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charCodeAt(i);
+      if ((c < 0x20 && c !== 9 && c !== 10 && c !== 13 && c !== 12) || c === 0x7f) control++;
+    }
+    if (control / text.length > MAX_CONTROL_RATIO) {
+      return { ok: false, error: "Contenu texte invalide (caractères de contrôle)" };
+    }
+  }
+  return { ok: true };
+}
+
 /**
  * Type établi d'un fichier : pour une extension texte, dérivé de l'extension ;
  * sinon le type déclaré. À utiliser pour choisir limite et profil de validation.
@@ -83,6 +141,11 @@ export async function validateUpload(
   // (file-type ne le connait pas), donc son contenu est controle ici.
   if (ext === "svg") {
     const verdict = validateSvg(buffer);
+    if (!verdict.ok) return { ok: false, status: 400, error: verdict.error };
+  }
+
+  if (TEXT_EXTENSIONS.has(ext) && ext !== "svg") {
+    const verdict = validateTextContent(buffer);
     if (!verdict.ok) return { ok: false, status: 400, error: verdict.error };
   }
 

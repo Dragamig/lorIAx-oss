@@ -67,7 +67,7 @@ export const mfaChallenges = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    purpose: varchar("purpose", { length: 16 }).notNull().$type<"register" | "login">(),
+    purpose: varchar("purpose", { length: 16 }).notNull().$type<"register" | "login" | "enroll_proof" | "enroll_admin">(),
     challenge: text("challenge").notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   },

@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { CLICK_LOCALITY } from "@/lib/ai/proposals/click-locality";
 import { asc, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { userDatabaseColumns, userDatabases } from "@/lib/db/schema";
@@ -115,7 +116,7 @@ export async function buildProposalViews(
   for (const c of cols) {
     colsByDb.set(c.databaseId, [...(colsByDb.get(c.databaseId) ?? []), { id: c.id, name: c.name, type: c.type }]);
   }
-  const ctx: ChatToolContext = { user, orgId, spaceIds: [], admin: false, req };
+  const ctx: ChatToolContext = { user, orgId, spaceIds: [], admin: false, req, locality: CLICK_LOCALITY };
   const canById = new Map<string, boolean>();
   const readable = new Set<string>();
   for (const id of dbIds) {

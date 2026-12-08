@@ -34,6 +34,9 @@ const svc = vi.hoisted(() => ({
   hasLocalPassword: vi.fn(async () => true),
 }));
 vi.mock("@/lib/auth/mfa/service", () => svc);
+vi.mock("@/lib/auth/mfa/enroll-proof", () => ({
+  issueEnrollmentProof: vi.fn(async () => ({ required: false, sent: false })),
+}));
 
 const store = vi.hoisted(() => ({ revokeOtherUserAuthSessions: vi.fn(async () => undefined) }));
 vi.mock("@/lib/auth/session-store", () => store);

@@ -20,6 +20,7 @@ import {
   SourceDeckMissingError,
 } from "@/lib/presentations/templates";
 
+import logger from "@/lib/logger";
 const bodySchema = z.object({
   name: z.string().trim().min(1).max(200),
   description: z.string().max(2000).optional(),
@@ -76,7 +77,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         { status: 409 }
       );
     }
-    console.error("[presentations/template/POST] Erreur S3 :", err);
+    logger.error({ err }, "[presentations/template/POST] Erreur S3 :");
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });
   }
 }

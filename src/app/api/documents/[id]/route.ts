@@ -20,7 +20,7 @@ import {
   checkDocumentEditAccess,
   checkDocumentDeclassifyAccess,
 } from "@/lib/auth/check-access";
-import { documentMetadataColumns } from "@/lib/db/projections";
+import { documentMetadataColumns, projectDocument } from "@/lib/db/projections";
 import { readDocument, writeDocument } from "@/lib/storage/filesystem";
 import { commitFile } from "@/lib/git/repository";
 import { rewriteDocumentRefs } from "@/lib/media/rewrite-document-refs";
@@ -82,12 +82,12 @@ export async function GET(
 
   const spaceClassification = space?.classification || "internal";
 
-  // PERF-08 — Cache-Control pour éviter les re-fetch inutiles
+  // Contenu classifié : jamais conservé par le navigateur ni un cache intermédiaire (ASVS V14.3.2).
   return NextResponse.json(
-    { ...doc, content, backlinks, spaceClassification },
+    { ...projectDocument(doc), content, backlinks, spaceClassification },
     {
       headers: {
-        "Cache-Control": "private, max-age=0, stale-while-revalidate=30",
+        "Cache-Control": "private, no-store",
       },
     }
   );

@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { CLICK_LOCALITY } from "@/lib/ai/proposals/click-locality";
 import type { AiProposalRow } from "@/lib/db/schema-ai-proposals";
 import { requireDatabaseAccess, ToolAccessError, type ChatToolContext } from "@/lib/ai/chat-tools/context";
 import type { SessionUser } from "@/types";
@@ -19,6 +20,6 @@ export async function assertProposalAccess(args: {
 }): Promise<void> {
   const { user, orgId, proposal } = args;
   if (proposal.userId !== user.id || proposal.orgId !== orgId) throw new ToolAccessError("not_found");
-  const ctx: ChatToolContext = { user, orgId, spaceIds: [], admin: false, req: args.req as NextRequest };
+  const ctx: ChatToolContext = { user, orgId, spaceIds: [], admin: false, req: args.req as NextRequest, locality: CLICK_LOCALITY };
   await requireDatabaseAccess(ctx, proposal.databaseId, args.minPermission);
 }

@@ -11,7 +11,7 @@ import { systemSettings } from "../src/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { encrypt } from "../src/lib/crypto";
 
-const ENCRYPTED_PATTERN = /^[0-9a-f]{32}:[0-9a-f]{32}:/;
+import { isEncrypted, settingSecretContext } from "../src/lib/crypto-format";
 
 interface FieldSpec {
   settingsKey: string;
@@ -43,11 +43,11 @@ async function migrate() {
 
     for (const field of spec.fields) {
       const v = value[field];
-      if (typeof v === "string" && v.length > 0 && !ENCRYPTED_PATTERN.test(v)) {
-        value[field] = encrypt(v);
+      if (typeof v === "string" && v.length > 0 && !isEncrypted(v)) {
+        value[field] = encrypt(v, settingSecretContext(spec.settingsKey, field));
         updated = true;
         console.log(`  ✓ ${spec.settingsKey}.${field} chiffré`);
-      } else if (typeof v === "string" && ENCRYPTED_PATTERN.test(v)) {
+      } else if (typeof v === "string" && isEncrypted(v)) {
         console.log(`  ⏭  ${spec.settingsKey}.${field} déjà chiffré`);
       }
     }

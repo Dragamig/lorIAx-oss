@@ -1,12 +1,12 @@
-import { validateNewPassword } from "@/lib/auth/password-policy";
+import { MIN_PASSWORD_LENGTH, validateNewPassword } from "@/lib/auth/password-policy";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { users, passwordResetTokens } from "@/lib/db/schema";
-import { eq, and, isNull, gt } from "drizzle-orm";
-import bcrypt from "bcryptjs";
+import { eq, and, or, isNull, gt } from "drizzle-orm";
+import { hashPassword, verifyPassword } from "@/lib/auth/password-hash";
 import { checkRateLimitAsync, RATE_LIMITS, getClientIpOrNull } from "@/lib/rate-limit";
 import { z } from "zod";
-import { createHash } from "crypto";
+import { hashToken } from "@/lib/auth/token-hash";
 import { revokeUserApiKeys, revokeUserSessions } from "@/lib/auth/revoke-sessions";
 import logger from "@/lib/logger";
 import { auditSecurity } from "@/lib/audit/security-events";
@@ -14,7 +14,7 @@ import { markVerifiedAfterPasswordReset } from "@/lib/auth/email-verification";
 
 const schema = z.object({
   token: z.string().min(1, "Token requis"),
-  password: z.string().min(8, "Le mot de passe doit faire au moins 8 caractères"),
+  password: z.string().min(MIN_PASSWORD_LENGTH, `Le mot de passe doit faire au moins ${MIN_PASSWORD_LENGTH} caractères`),
 });
 
 export async function POST(request: Request) {
@@ -54,9 +54,18 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: passwordCheck.error }, { status: 400 });
     }
 
+    // Le nouveau code ne stocke que le haché (item 30). Repli de la fenêtre de
+    // déploiement : un jeton émis en clair par l'ancien runtime (colonne `token`)
+    // reste reconnu jusqu'à la migration suivante.
+    const tokenHash = hashToken(token);
+    const tokenMatch = or(
+      eq(passwordResetTokens.tokenHash, tokenHash),
+      eq(passwordResetTokens.token, token),
+    );
+
     // Palier par jeton : toujours actif, y compris sans adresse exploitable.
     const tokenRateLimit = await checkRateLimitAsync(
-      `reset-password:token:${createHash("sha256").update(token).digest("hex").slice(0, 32)}`,
+      `reset-password:token:${tokenHash.slice(0, 32)}`,
       RATE_LIMITS.auth
     );
     if (!tokenRateLimit.success) {
@@ -72,7 +81,7 @@ export async function POST(request: Request) {
       .from(passwordResetTokens)
       .where(
         and(
-          eq(passwordResetTokens.token, token),
+          tokenMatch,
           isNull(passwordResetTokens.usedAt),
           gt(passwordResetTokens.expiresAt, new Date())
         )
@@ -86,12 +95,43 @@ export async function POST(request: Request) {
       );
     }
 
+    // Contrôle contextuel (e-mail, nom) : possible seulement une fois le jeton
+    // résolu, c'est lui qui désigne le compte.
+    const [account] = await db
+      .select({ email: users.email, name: users.name })
+      .from(users)
+      .where(eq(users.id, resetToken.userId))
+      .limit(1);
+    const contextCheck = validateNewPassword(password, {
+      email: account?.email,
+      name: account?.name,
+    });
+    if (!contextCheck.ok) {
+      return NextResponse.json({ error: contextCheck.error }, { status: 400 });
+    }
+
     // Hash new password and update user
-    const passwordHash = await bcrypt.hash(password, 12);
+    const passwordHash = await hashPassword(password);
 
     // One transaction: password change, token consumption and proof of mailbox
     // ownership succeed or fail together.
-    await db.transaction(async (tx) => {
+    const consumed = await db.transaction(async (tx) => {
+      // Consommation atomique (item 50) : seule la requête qui fait passer
+      // `used_at` de NULL à now() obtient une ligne ; une consommation
+      // concurrente, un jeton expiré ou déjà utilisé n'en obtient aucune.
+      const claimed = await tx
+        .update(passwordResetTokens)
+        .set({ usedAt: new Date() })
+        .where(
+          and(
+            tokenMatch,
+            isNull(passwordResetTokens.usedAt),
+            gt(passwordResetTokens.expiresAt, new Date())
+          )
+        )
+        .returning({ id: passwordResetTokens.id });
+      if (claimed.length === 0) return false;
+
       await tx
         .update(users)
         // AZ-05 : `tokenInvalidatedAt` révoque les sessions ouvertes avant le
@@ -105,13 +145,15 @@ export async function POST(request: Request) {
         })
         .where(eq(users.id, resetToken.userId));
 
-      await tx
-        .update(passwordResetTokens)
-        .set({ usedAt: new Date() })
-        .where(eq(passwordResetTokens.id, resetToken.id));
-
       await markVerifiedAfterPasswordReset(tx, resetToken.userId);
+      return true;
     });
+    if (!consumed) {
+      return NextResponse.json(
+        { error: "Lien invalide ou expiré. Veuillez refaire une demande." },
+        { status: 400 }
+      );
+    }
     await revokeUserSessions(resetToken.userId);
     // Un mot de passe réinitialisé suppose un compte potentiellement compromis :
     // les clés d'API lrx_ ne doivent pas lui survivre.

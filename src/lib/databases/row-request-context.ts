@@ -17,3 +17,8 @@ export function rowContextFromRequest(
   const batchId = isImport && headerBatch && UUID_RE.test(headerBatch) ? headerBatch : crypto.randomUUID();
   return { source: isImport ? "import" : "ui", actorUserId: user.id, batchId };
 }
+
+/** Contexte d'historique d'une écriture faite par clé API (acteur = propriétaire de la clé). */
+export function apiRowContext(user: { id: string }): RowChangeContext {
+  return { source: "system", actorUserId: user.id, actorLabel: "API", batchId: crypto.randomUUID() };
+}

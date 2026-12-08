@@ -1,9 +1,11 @@
+import { isEncrypted, settingSecretContext } from "@/lib/crypto-format";
 import nodemailer, { type Transporter } from "nodemailer";
 import { Resend } from "resend";
 import { db } from "@/lib/db";
 import { systemSettings } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { decrypt } from "@/lib/crypto";
+import { buildSmtpTransportOptions, isSmtpTlsRequired } from "./smtp-options";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -40,11 +42,11 @@ export interface SendViaProviderResult {
 /**
  * Déchiffre un champ s'il est au format chiffré (iv:tag:cipher).
  */
-function decryptField(value: string | undefined): string | undefined {
+function decryptField(value: string | undefined, key: string, field: string): string | undefined {
   if (!value) return value;
-  if (/^[0-9a-f]{32}:[0-9a-f]{32}:/.test(value)) {
+  if (isEncrypted(value)) {
     try {
-      return decrypt(value);
+      return decrypt(value, settingSecretContext(key, field));
     } catch {
       return value;
     }
@@ -73,8 +75,8 @@ export async function getEmailConfig(): Promise<EmailConfig> {
   if (rows.length > 0) {
     const config = (rows[0].value as EmailConfig) ?? {};
     // Déchiffrer les champs sensibles
-    config.smtpPassword = decryptField(config.smtpPassword);
-    config.resendApiKey = decryptField(config.resendApiKey);
+    config.smtpPassword = decryptField(config.smtpPassword, "email", "smtpPassword");
+    config.resendApiKey = decryptField(config.resendApiKey, "email", "resendApiKey");
     return config;
   }
 
@@ -94,7 +96,7 @@ export async function getEmailConfig(): Promise<EmailConfig> {
       smtpHost: legacy.smtpHost as string | undefined,
       smtpPort: legacy.smtpPort as number | undefined,
       smtpUser: legacy.smtpUser as string | undefined,
-      smtpPassword: decryptField(legacy.smtpPassword as string | undefined),
+      smtpPassword: decryptField(legacy.smtpPassword as string | undefined, "smtp", "smtpPassword"),
       smtpFrom: legacy.smtpFrom as string | undefined,
       smtpSecure: legacy.smtpSecure as boolean | undefined,
     };
@@ -114,21 +116,14 @@ function getSmtpTransporter(config: EmailConfig): Transporter | null {
     user: config.smtpUser,
     pass: config.smtpPassword,
     secure: config.smtpSecure,
+    requireTls: isSmtpTlsRequired(),
   });
 
   if (cachedTransporter && cachedConfigHash === configHash) {
     return cachedTransporter;
   }
 
-  cachedTransporter = nodemailer.createTransport({
-    host: config.smtpHost,
-    port: config.smtpPort || 587,
-    secure: config.smtpSecure ?? false,
-    auth:
-      config.smtpUser && config.smtpPassword
-        ? { user: config.smtpUser, pass: config.smtpPassword }
-        : undefined,
-  });
+  cachedTransporter = nodemailer.createTransport(buildSmtpTransportOptions(config));
 
   cachedConfigHash = configHash;
   return cachedTransporter;

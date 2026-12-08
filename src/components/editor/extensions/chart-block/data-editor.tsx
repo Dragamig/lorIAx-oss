@@ -14,6 +14,8 @@ import type { ChartConfig, DataSourceConfig, ChartDataRow } from "./types";
 import { CHART_TYPE_OPTIONS, DATA_SOURCE_OPTIONS } from "./constants";
 import { parseImportedData } from "./data-utils";
 import { stopMouse } from "../../utils/stop-mouse";
+import { toast } from "sonner";
+import { checkWorkbookDimensions, checkXlsxSize } from "@/lib/spreadsheet/import-limits";
 
 // ─── Data Editor ─────────────────────────────────────────────────────────────
 
@@ -112,12 +114,28 @@ export function DataEditor({
         });
       });
     } else if (ext === "xlsx" || ext === "xls" || ext === "ods") {
+      const size = checkXlsxSize(file.size);
+      if (!size.ok) {
+        toast.error(size.error);
+        if (fileInputRef.current) fileInputRef.current.value = "";
+        return;
+      }
       import("exceljs").then((ExcelJS) => {
         const reader = new FileReader();
         reader.onload = async (evt) => {
           const buffer = evt.target?.result as ArrayBuffer;
           const workbook = new ExcelJS.Workbook();
-          await workbook.xlsx.load(buffer);
+          try {
+            await workbook.xlsx.load(buffer);
+          } catch {
+            toast.error("Classeur illisible");
+            return;
+          }
+          const dims = checkWorkbookDimensions(workbook.worksheets);
+          if (!dims.ok) {
+            toast.error(dims.error);
+            return;
+          }
           const worksheet = workbook.worksheets[0];
           if (!worksheet) return;
 

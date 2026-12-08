@@ -12,6 +12,12 @@ vi.mock("@/lib/settings/system-settings", () => ({
   setSetting: vi.fn(),
 }));
 
+// Les tests ci-dessous vérifient le corps des requêtes : le passage sortant
+// (contrôle SSRF) est couvert par embeddings-ssrf.test.ts.
+vi.mock("@/lib/security/outbound-fetch", () => ({
+  safeExternalFetch: (url: string, opts: { init?: RequestInit }) => fetch(url, opts.init),
+}));
+
 import { generateEmbedding } from "./embeddings";
 import { logAIUsage } from "@/lib/ai/usage-logger";
 

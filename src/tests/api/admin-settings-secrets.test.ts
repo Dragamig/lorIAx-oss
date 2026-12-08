@@ -255,7 +255,7 @@ describe("PUT /api/admin/settings : aller-retour lecture puis écriture", () => 
     expect(ecrit.ldapUrl).toBe("ldap://annuaire.interne");
   });
 
-  it("ne détruit pas les secrets LiveKit, non chiffrés au repos", async () => {
+  it("ne détruit pas les secrets LiveKit, chiffrés au repos (item 30)", async () => {
     h.getSessionUser.mockResolvedValue(SUPER_ADMIN);
 
     const lu = await (await GET()).json();
@@ -264,8 +264,8 @@ describe("PUT /api/admin/settings : aller-retour lecture puis écriture", () => 
 
     const ecrit = h.written.find((w) => w.key === "livekit")!
       .value as Record<string, unknown>;
-    expect(ecrit.livekitApiKey).toBe("APIcleReelle");
-    expect(ecrit.livekitApiSecret).toBe("secretLiveKitReel");
+    expect(ecrit.livekitApiKey).toBe("chiffre(APIcleReelle)");
+    expect(ecrit.livekitApiSecret).toBe("chiffre(secretLiveKitReel)");
     expect(ecrit.livekitUrl).toBe("wss://neuf");
   });
 
@@ -279,7 +279,7 @@ describe("PUT /api/admin/settings : aller-retour lecture puis écriture", () => 
 
     const ecrit = h.written.find((w) => w.key === "livekit")!
       .value as Record<string, unknown>;
-    expect(ecrit.livekitApiSecret).toBe("nouveauSecretLiveKit");
+    expect(ecrit.livekitApiSecret).toBe("chiffre(nouveauSecretLiveKit)");
   });
 
   /**
@@ -311,8 +311,8 @@ describe("PUT /api/admin/settings : aller-retour lecture puis écriture", () => 
 
     const ecrit = h.written.find((w) => w.key === "livekit")!
       .value as Record<string, unknown>;
-    expect(ecrit.livekitApiSecret).toBe("secretLiveKitReel");
-    expect(ecrit.livekitApiKey).toBe("APIcleReelle");
+    expect(ecrit.livekitApiSecret).toBe("chiffre(secretLiveKitReel)");
+    expect(ecrit.livekitApiKey).toBe("chiffre(APIcleReelle)");
   });
 
   it("chiffre une rotation de secret LDAP, sans re-chiffrer l'existant", async () => {

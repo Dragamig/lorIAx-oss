@@ -34,8 +34,8 @@ import {
  * casser cette instance au moment du déploiement. Donc :
  *  - variable posée   → c'est elle qui fait foi ;
  *  - variable absente → un jeton aléatoire est engendré au premier appel,
- *    persisté en base (`system_settings.setup_bootstrap_token`) et écrit en
- *    clair dans les journaux du conteneur, pour que l'exploitant le lise.
+ *    persisté en base (`system_settings.setup_bootstrap_token`) et écrit
+ *    une seule fois dans les journaux du conteneur (la base n'en garde que le haché), pour que l'exploitant le lise.
  *
  * La persistance en base garantit la stabilité du jeton entre redémarrages ET
  * entre répliques : deux répliques qui engendrent un jeton en même temps
@@ -86,12 +86,16 @@ function rateLimitKey(request: Request, presented: string | null): string {
 }
 
 interface StoredToken {
-  token: string;
+  /** Haché SHA-256 hexadécimal du jeton : le jeton brut n'est jamais stocké. */
+  tokenHash: string;
   consumedAt: string | null;
 }
 
 interface TokenState {
-  /** Jeton attendu, ou null si la base n'a rien et qu'on n'a pas pu engendrer. */
+  /**
+   * Haché du jeton attendu, ou null si la base n'a rien et qu'on n'a pas pu
+   * engendrer. On ne conserve que le haché, jamais le jeton brut.
+   */
   expected: string | null;
   /** Vrai si l'assistant a déjà consommé le jeton (usage unique). */
   consumed: boolean;
@@ -107,14 +111,27 @@ function envToken(): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+function sha256Hex(value: string): string {
+  return createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+/**
+ * Lit la valeur stockée. Format courant : `{ tokenHash, consumedAt }`. Les
+ * instances amorcées avant l'item 30 portent encore `{ token, consumedAt }` en
+ * clair : on les accepte en calculant le haché à la lecture (le script
+ * `scripts/encrypt-secrets-at-rest.ts` les convertit).
+ */
 function parseStored(value: unknown): StoredToken | null {
   if (!value || typeof value !== "object") return null;
   const v = value as Record<string, unknown>;
-  if (typeof v.token !== "string" || v.token.length === 0) return null;
-  return {
-    token: v.token,
-    consumedAt: typeof v.consumedAt === "string" ? v.consumedAt : null,
-  };
+  const consumedAt = typeof v.consumedAt === "string" ? v.consumedAt : null;
+  if (typeof v.tokenHash === "string" && v.tokenHash.length > 0) {
+    return { tokenHash: v.tokenHash, consumedAt };
+  }
+  if (typeof v.token === "string" && v.token.length > 0) {
+    return { tokenHash: sha256Hex(v.token), consumedAt };
+  }
+  return null;
 }
 
 async function readStored(): Promise<StoredToken | null> {
@@ -188,12 +205,12 @@ export async function getBootstrapTokenState(): Promise<TokenState> {
 
   if (fromEnv) {
     const stored = await readStoredSafe();
-    return { expected: fromEnv, consumed: stored?.consumedAt != null, source: "env" };
+    return { expected: sha256Hex(fromEnv), consumed: stored?.consumedAt != null, source: "env" };
   }
 
   const stored = await readStored();
   if (stored) {
-    return { expected: stored.token, consumed: stored.consumedAt != null, source: "db" };
+    return { expected: stored.tokenHash, consumed: stored.consumedAt != null, source: "db" };
   }
 
   // GÉNÉRATION PARESSEUSE (effet de bord du constat AZ-28).
@@ -213,20 +230,23 @@ export async function getBootstrapTokenState(): Promise<TokenState> {
 
   // Premier démarrage sans variable : on engendre, on persiste, on journalise.
   const generated = randomBytes(32).toString("base64url");
+  const generatedHash = sha256Hex(generated);
   const now = new Date();
   await db
     .insert(systemSettings)
     .values({
       key: SETUP_TOKEN_KEY,
-      value: { token: generated, consumedAt: null },
+      value: { tokenHash: generatedHash, consumedAt: null },
       updatedAt: now,
     })
     .onConflictDoNothing({ target: systemSettings.key });
 
   // Relecture : en cas de course entre répliques, c'est la gagnante qui fait foi.
-  const effective = (await readStored()) ?? { token: generated, consumedAt: null };
-  logBanner(effective.token);
-  return { expected: effective.token, consumed: effective.consumedAt != null, source: "db" };
+  const effective = (await readStored()) ?? { tokenHash: generatedHash, consumedAt: null };
+  // Seule la réplique gagnante connaît le jeton brut (la base n'en garde que le
+  // haché) : elle est la seule à l'afficher, une fois, au moment où il naît.
+  if (effective.tokenHash === generatedHash) logBanner(generated);
+  return { expected: effective.tokenHash, consumed: effective.consumedAt != null, source: "db" };
 }
 
 /**
@@ -246,8 +266,10 @@ export async function consumeBootstrapToken(): Promise<void> {
   // une instance pourtant configurée. On écrit à la place une valeur aléatoire
   // que personne ne peut présenter, portant `consumedAt` : la ligne reste
   // analysable, l'état reste « consommé », la porte reste fermée.
-  const token = stored?.token ?? envToken() ?? randomBytes(32).toString("base64url");
-  const value = { token, consumedAt: now.toISOString() };
+  const envValue = envToken();
+  const tokenHash =
+    stored?.tokenHash ?? sha256Hex(envValue ?? randomBytes(32).toString("base64url"));
+  const value = { tokenHash, consumedAt: now.toISOString() };
   await db
     .insert(systemSettings)
     .values({ key: SETUP_TOKEN_KEY, value, updatedAt: now })
@@ -259,10 +281,10 @@ export async function consumeBootstrapToken(): Promise<void> {
  * partagé par simple inégalité). Le condensé préalable égalise les longueurs,
  * `timingSafeEqual` exigeant deux tampons de même taille.
  */
-export function safeEqualToken(presented: string, expected: string): boolean {
+export function safeEqualToken(presented: string, expectedHash: string): boolean {
   const a = createHash("sha256").update(presented, "utf8").digest();
-  const b = createHash("sha256").update(expected, "utf8").digest();
-  return timingSafeEqual(a, b);
+  const b = Buffer.from(expectedHash, "hex");
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 /** Jeton présenté par l'appelant : en-tête dédié, sinon cookie d'amorçage. */

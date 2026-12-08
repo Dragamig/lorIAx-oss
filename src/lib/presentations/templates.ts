@@ -22,6 +22,7 @@ import { countSlides, createEmptyDeck, type Deck } from "./deck";
 import { LORIAX_TEMPLATES, getLorIAxTemplate } from "./templates/index";
 import { presentationKey, writeVersionedDeck } from "./versioned-write";
 
+import logger from "@/lib/logger";
 // `@/lib/presentations/templates` désigne ce fichier (il l'emporte sur le
 // dossier du même nom) : on y réexporte donc le catalogue livré.
 export { LORIAX_TEMPLATES, getLorIAxTemplate } from "./templates/index";
@@ -72,7 +73,7 @@ export async function ensureSeededTemplates(orgId: string, createdBy: string): P
     try {
       await putDeck(row.id, freshCopy(template.deck));
     } catch (err) {
-      console.error("[presentations/templates] Semis S3 ignoré :", row.id, err);
+      logger.error({ err, templateId: row.id }, "[presentations/templates] Semis S3 ignoré");
     }
   }
 }
@@ -163,7 +164,7 @@ export async function copyPresentationAsTemplate(
         .set({ templateHiddenAt: new Date() })
         .where(eq(presentations.id, created.id));
     } catch (hideErr) {
-      console.error("[presentations/templates] Masquage de compensation impossible :", hideErr);
+      logger.error({ err: hideErr }, "[presentations/templates] Masquage de compensation impossible :");
     }
     throw err;
   }

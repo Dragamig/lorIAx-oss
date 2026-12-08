@@ -51,8 +51,8 @@ describe("TOTP", () => {
 
   it("chiffre le secret au repos et le restitue", () => {
     const secret = generateTotpSecret();
-    const enc = encryptTotpSecret(secret);
+    const enc = encryptTotpSecret(secret, "f1");
     expect(enc).not.toContain(secret);
-    expect(decryptTotpSecret(enc)).toBe(secret);
+    expect(decryptTotpSecret(enc, "f1")).toBe(secret);
   });
 });

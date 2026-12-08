@@ -10,6 +10,7 @@ import { getLanguageModel, getDefaultProvider } from "@/lib/ai/provider";
 import { checkBaseAIQuota } from "@/lib/ai/base-ai-quota";
 import { logAIUsage } from "@/lib/ai/usage-logger";
 import { buildFormulaPromptReference } from "@/components/editor/extensions/database-block/formula-functions";
+import { safeErrorResponse } from "@/lib/api/safe-error";
 
 /**
  * Phase 8 — IA aide à la rédaction de formules.
@@ -158,14 +159,10 @@ ${columnsContext}`,
       status: "error",
       errorMessage: err instanceof Error ? err.message : String(err),
     });
-    return NextResponse.json(
-      {
-        error:
-          err instanceof Error
-            ? `Erreur génération formule : ${err.message}`
-            : "Erreur génération formule",
-      },
-      { status: 502 }
-    );
+    return safeErrorResponse(err, {
+      context: "api/databases/ai-formula",
+      status: 502,
+      message: "Erreur génération formule.",
+    });
   }
 }

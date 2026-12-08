@@ -1,5 +1,7 @@
 import { fileTypeFromBuffer } from "file-type";
 
+import { checkSvgAllowlist } from "./svg-allowlist";
+
 /**
  * Contrôle du type réel d'une image envoyée en upload, partagé entre toutes
  * les routes qui écrivent dans `media` (studio d'images et bibliothèque
@@ -59,12 +61,10 @@ function normalizeContentType(raw: string): string {
  * bien du XML dont la racine est `<svg>`, pour qu'un document HTML ne puisse
  * pas être stocké sous le type `image/svg+xml`.
  *
- * Le refus des gestes actifs (`<script>`, gestionnaires `on*`, `javascript:`,
- * `<foreignObject>`) est un filet SECONDAIRE, volontairement grossier : un
- * nettoyage XML exhaustif demanderait une dépendance de sanitisation que le
- * projet n'a pas et qu'il faudrait maintenir. La défense qui fait autorité est
- * la neutralisation à la restitution (nosniff + CSP verrouillée + téléchargement
- * forcé sur le seul SVG).
+ * Le contenu est ensuite confronté à une liste blanche d'éléments et
+ * d'attributs (`svg-allowlist.ts`, via `sanitize-html`). La neutralisation à la
+ * restitution (nosniff + CSP verrouillée + téléchargement forcé sur le seul
+ * SVG) reste la seconde défense.
  */
 export function validateSvg(buffer: Buffer): { ok: true } | { ok: false; error: string } {
   const text = buffer.toString("utf8").replace(/^﻿/, "");
@@ -80,13 +80,12 @@ export function validateSvg(buffer: Buffer): { ok: true } | { ok: false; error: 
     return { ok: false, error: "Contenu SVG invalide (racine <svg> attendue)" };
   }
 
-  if (
-    /<\s*script[\s>]/i.test(text) ||
-    /<\s*foreignObject[\s>]/i.test(text) ||
-    /\son[a-z]+\s*=/i.test(text) ||
-    /javascript\s*:/i.test(text)
-  ) {
-    return { ok: false, error: "SVG refusé : il contient du contenu actif (script ou gestionnaire d'événement)" };
+  // Liste blanche d'éléments et d'attributs (ASVS 5.0 L2, item 39) : tout ce
+  // qui n'y figure pas est refusé, y compris <a href>, <use href="data:...">
+  // et <style>@import.
+  const allow = checkSvgAllowlist(text);
+  if (!allow.ok) {
+    return { ok: false, error: `SVG refusé : ${allow.reason}` };
   }
 
   return { ok: true };

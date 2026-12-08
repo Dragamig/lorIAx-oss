@@ -21,7 +21,11 @@ export function buildAiNav(t: (key: string) => string, isSuperAdmin = false): Su
       label: t("groups.monitoring"),
       items: [
         { id: "dashboard", label: t("items.dashboard"), icon: BarChart3, href: "/admin/ai", exact: true },
-        { id: "history", label: t("items.history"), icon: ScrollText, href: "/admin/ai/logs" },
+        // Journaux IA de toute l'instance (aucune colonne d'organisation, contenu
+        // des réponses) : réservés au super_admin.
+        ...(isSuperAdmin
+          ? [{ id: "history", label: t("items.history"), icon: ScrollText, href: "/admin/ai/logs" }]
+          : []),
       ],
     },
     {
@@ -48,7 +52,10 @@ export function buildAiNav(t: (key: string) => string, isSuperAdmin = false): Su
       label: t("groups.governance"),
       items: [
         { id: "access", label: t("items.access"), icon: Lock, href: "/admin/ai/access" },
-        { id: "quotas", label: t("items.quotas"), icon: Gauge, href: "/admin/ai/quotas" },
+        // Quotas d'instance : réservés au super_admin.
+        ...(isSuperAdmin
+          ? [{ id: "quotas", label: t("items.quotas"), icon: Gauge, href: "/admin/ai/quotas" }]
+          : []),
         { id: "alerts", label: t("items.alerts"), icon: Bell, href: "/admin/ai/alerts" },
       ],
     },

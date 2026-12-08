@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { beginPasskeyRegistration } from "@/lib/auth/mfa/passkey";
 import { safeErrorResponse } from "@/lib/api/safe-error";
+import { issueEnrollmentProof } from "@/lib/auth/mfa/enroll-proof";
 import { readBody, requireMfaUser, requireReauth } from "../../../guard";
 
 /** Options d'enrôlement d'une clé d'accès (défi à usage unique). Mot de passe requis. */
@@ -12,7 +13,9 @@ export async function POST(req: Request) {
   if (denied) return denied;
 
   try {
-    return NextResponse.json(await beginPasskeyRegistration(user.id, user.email));
+    const options = await beginPasskeyRegistration(user.id, user.email);
+    const proof = await issueEnrollmentProof(user.id, user.email);
+    return NextResponse.json({ ...options, emailProofRequired: proof.required, emailProofSent: proof.sent });
   } catch (err) {
     return safeErrorResponse(err, { context: "mfa/passkey/register/options" });
   }

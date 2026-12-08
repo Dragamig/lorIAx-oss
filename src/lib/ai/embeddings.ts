@@ -1,7 +1,9 @@
 import { db } from "@/lib/db";
+import { getDdlDb } from "@/lib/db/ddl";
 import { documentEmbeddings, documents } from "@/lib/db/schema";
 import { eq, sql } from "drizzle-orm";
 import logger from "@/lib/logger";
+import { safeExternalFetch } from "@/lib/security/outbound-fetch";
 import { logAIUsage } from "@/lib/ai/usage-logger";
 import {
   instanceProviderScope,
@@ -126,6 +128,29 @@ async function resolveEmbeddingConfig(options?: EmbeddingOptions): Promise<Embed
   return buildEnvEmbeddingConfig(provider, model);
 }
 
+/**
+ * Appel sortant vers un fournisseur d'embeddings (ASVS 5.0 L2, item 39).
+ *
+ * Le `baseUrl` vient d'un réglage d'administration (ou de l'environnement) :
+ * il passe donc par `safeExternalFetch` (syntaxe, DNS anti-rebinding,
+ * redirections revalidées). Exception documentée et bornée par la `locality`
+ * du fournisseur : un fournisseur déclaré `local` (Ollama ou serveur
+ * OpenAI-compatible interne, légitimement sur localhost ou un réseau privé)
+ * est autorisé à viser une adresse privée ; un fournisseur `cloud` ne l'est
+ * jamais. La `locality` vient de la configuration du fournisseur, pas d'une
+ * entrée de requête.
+ */
+function embeddingFetch(config: EmbeddingConfig, url: string, init: RequestInit): Promise<Response> {
+  return safeExternalFetch(url, {
+    // Les adresses de métadonnées cloud restent refusées même en `local`.
+    allowPrivateTargets: config.locality === "local",
+    timeoutMs: 60_000,
+    maxBytes: 20 * 1024 * 1024,
+    maxRedirects: 0,
+    init,
+  });
+}
+
 /** Normalise une base OpenAI-compat en `<root>/v1/embeddings` (tolère un `/v1` final). */
 function openAiCompatEmbeddingsUrl(baseUrl: string | null, fallback: string): string {
   const root = (baseUrl || fallback).replace(/\/+$/, "").replace(/\/v1$/, "");
@@ -147,7 +172,7 @@ export async function generateEmbedding(
     if (!config.apiKey) throw new Error("OPENAI_API_KEY requis pour les embeddings");
     const requestedDimensions = requestedEmbeddingDimensions(model);
 
-    const res = await fetch(openAiCompatEmbeddingsUrl(config.baseUrl, "https://api.openai.com"), {
+    const res = await embeddingFetch(config, openAiCompatEmbeddingsUrl(config.baseUrl, "https://api.openai.com"), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -161,8 +186,7 @@ export async function generateEmbedding(
     });
 
     if (!res.ok) {
-      const err = await res.text();
-      throw new Error(`OpenAI embeddings error: ${err}`);
+      throw new Error(`OpenAI embeddings error: HTTP ${res.status}`);
     }
 
     const data = await res.json();
@@ -185,7 +209,7 @@ export async function generateEmbedding(
 
   if (kind === "ollama") {
     const baseUrl = config.baseUrl || "http://localhost:11434";
-    const res = await fetch(`${baseUrl}/api/embeddings`, {
+    const res = await embeddingFetch(config, `${baseUrl}/api/embeddings`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ model, prompt: text }),
@@ -214,7 +238,7 @@ export async function generateEmbedding(
   if (kind === "mistral") {
     if (!config.apiKey) throw new Error("MISTRAL_API_KEY requis pour les embeddings Mistral");
 
-    const res = await fetch(openAiCompatEmbeddingsUrl(config.baseUrl, "https://api.mistral.ai"), {
+    const res = await embeddingFetch(config, openAiCompatEmbeddingsUrl(config.baseUrl, "https://api.mistral.ai"), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -224,8 +248,7 @@ export async function generateEmbedding(
     });
 
     if (!res.ok) {
-      const err = await res.text();
-      throw new Error(`Mistral embeddings error: ${err}`);
+      throw new Error(`Mistral embeddings error: HTTP ${res.status}`);
     }
 
     const data = await res.json();
@@ -284,14 +307,15 @@ export async function isEmbeddingConfiguredAsync(): Promise<boolean> {
  * changement de dimension est géré par la route de ré-indexation (DROP+ADD).
  */
 export async function ensureDocumentEmbeddingSchema(): Promise<void> {
-  await db.execute(sql`CREATE EXTENSION IF NOT EXISTS vector;`);
+  const ddl = getDdlDb();
+  await ddl.execute(sql`CREATE EXTENSION IF NOT EXISTS vector;`);
   const dimension = await getActiveEmbeddingDimension();
-  await db.execute(
+  await ddl.execute(
     sql.raw(
       `ALTER TABLE document_embeddings ADD COLUMN IF NOT EXISTS embedding vector(${dimension});`
     )
   );
-  await db.execute(
+  await ddl.execute(
     sql`CREATE INDEX IF NOT EXISTS idx_embeddings_vector ON document_embeddings USING hnsw (embedding vector_cosine_ops);`
   );
 }

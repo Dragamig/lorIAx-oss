@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { activityLog, users } from "@/lib/db/schema";
+import { activityLog, users, documents } from "@/lib/db/schema";
 import { eq, desc, and, or, sql } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { getSpaceBySlugForRequest } from "@/lib/org/scoped-space";
 import { getSpacePermission } from "@/lib/auth/check-access";
+import { filterViewableDocuments } from "@/lib/auth/document-visibility";
 
 export async function GET(
   request: NextRequest,
@@ -47,9 +48,17 @@ export async function GET(
       userId: activityLog.userId,
       userName: users.name,
       userEmail: users.email,
+      docId: documents.id,
+      docSpaceId: documents.spaceId,
+      docClassification: documents.classification,
+      docCreatedBy: documents.createdBy,
     })
     .from(activityLog)
     .leftJoin(users, eq(activityLog.userId, users.id))
+    .leftJoin(
+      documents,
+      and(eq(activityLog.entityType, "document"), eq(documents.id, activityLog.entityId))
+    )
     .where(
       or(
         and(
@@ -67,5 +76,26 @@ export async function GET(
     .limit(limit)
     .offset(offset);
 
-  return NextResponse.json(activities);
+  // Classification et droit par document : une entrée visant un document
+  // illisible est retirée (titre et acteur compris). Document disparu : sa
+  // classification est inconnue, réservé aux admins de l'espace.
+  const docRows = activities
+    .filter((a) => a.docId && a.docSpaceId && a.docClassification)
+    .map((a) => ({
+      id: a.docId as string,
+      spaceId: a.docSpaceId as string,
+      classification: a.docClassification as string,
+      createdBy: a.docCreatedBy,
+    }));
+  const viewable = new Set((await filterViewableDocuments(user, docRows)).map((d) => d.id));
+
+  const result = activities
+    .filter((a) => {
+      if (a.entityType !== "document") return true;
+      if (!a.docId) return perm === "admin";
+      return viewable.has(a.docId);
+    })
+    .map(({ docId: _i, docSpaceId: _s, docClassification: _c, docCreatedBy: _a, ...rest }) => rest);
+
+  return NextResponse.json(result);
 }

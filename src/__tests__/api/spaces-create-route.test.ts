@@ -50,7 +50,7 @@ describe("POST /api/spaces", () => {
 
     res = await post({ name: "Espace", type: "team" });
     expect(res.status).toBe(201);
-    expect(await res.json()).toEqual({ id: "s1", name: "Espace", organizationId: "org1" });
+    expect(await res.json()).toEqual({ id: "s1", name: "Espace" });
     expect(mocks.insertSpace).toHaveBeenCalledWith(
       {},
       { orgId: "org1", userId: "u1", name: "Espace", type: "team", description: undefined, icon: undefined, ownerTeamId: undefined },

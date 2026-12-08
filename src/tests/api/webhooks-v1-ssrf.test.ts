@@ -37,7 +37,7 @@ vi.mock("@/lib/db", () => ({
 }));
 
 const AUTH_USER = {
-  user: { id: "user-1", orgId: "org-1", email: "u@exemple.tld", name: "U" },
+  user: { id: "user-1", orgId: "org-1", email: "u@exemple.tld", name: "U", globalRole: "admin" },
 };
 
 /** Chaîne `select().from().where()...`, thenable quelle que soit sa longueur. */
@@ -54,6 +54,7 @@ function selectChain(rows: unknown[]) {
 }
 
 beforeEach(() => {
+  process.env.ENCRYPTION_KEY = Buffer.alloc(32, 5).toString("base64");
   vi.clearAllMocks();
   h.authenticateApiRequest.mockResolvedValue(AUTH_USER);
   h.requireScope.mockReturnValue(null);

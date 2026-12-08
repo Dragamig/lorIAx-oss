@@ -9,6 +9,10 @@ const h = vi.hoisted(() => ({
   fetch: vi.fn(),
 }));
 
+vi.mock("@/lib/security/outbound-fetch", () => ({
+  safeExternalFetch: (url: string, opts: { init?: RequestInit }) => fetch(url, opts.init),
+}));
+
 vi.mock("@/lib/db", () => ({
   db: {
     select: () => ({ from: () => ({ where: () => ({ limit: async () => [h.doc] }) }) }),

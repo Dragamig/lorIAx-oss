@@ -13,7 +13,10 @@ import {
 } from "@/lib/integrations/sync-orchestrator";
 import { requireOrgScoped, OrgScopeError } from "@/lib/auth/require-org-scoped";
 import { encrypt } from "@/lib/crypto";
+import { secretContext } from "@/lib/crypto-format";
+import { randomUUID } from "crypto";
 import { z } from "zod";
+import { safeErrorResponse } from "@/lib/api/safe-error";
 
 type RouteParams = { params: Promise<{ databaseId: string }> };
 
@@ -123,7 +126,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
         .update(externalDatabaseMappings)
         .set({
           externalId,
-          credentialsEnc: encrypt(credentials),
+          credentialsEnc: encrypt(credentials, secretContext("external_database_mappings", "credentials_enc", existing.id)),
           syncMode: syncMode || "manual",
           syncIntervalMin: syncIntervalMin || null,
           columnMapping: columnMapping || [],
@@ -135,13 +138,15 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ mapping: { ...updated, credentialsEnc: undefined } });
     }
 
+    const newMappingId = randomUUID();
     const [mapping] = await db
       .insert(externalDatabaseMappings)
       .values({
+        id: newMappingId,
         userDatabaseId: databaseId,
         provider,
         externalId,
-        credentialsEnc: encrypt(credentials),
+        credentialsEnc: encrypt(credentials, secretContext("external_database_mappings", "credentials_enc", newMappingId)),
         syncMode: syncMode || "manual",
         syncIntervalMin: syncIntervalMin || null,
         columnMapping: columnMapping || [],
@@ -162,10 +167,11 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       const schema = await fetchExternalSchema(provider, externalId, credentials);
       return NextResponse.json({ schema });
     } catch (err) {
-      return NextResponse.json(
-        { error: err instanceof Error ? err.message : "Erreur" },
-        { status: 502 }
-      );
+      return safeErrorResponse(err, {
+        context: "api/databases/sync:schema",
+        status: 502,
+        message: "Impossible de lire le schéma du fournisseur externe.",
+      });
     }
   }
 
@@ -219,10 +225,10 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
 
       return NextResponse.json({ result });
     } catch (err) {
-      return NextResponse.json(
-        { error: err instanceof Error ? err.message : "Erreur de sync" },
-        { status: 500 }
-      );
+      return safeErrorResponse(err, {
+        context: "api/databases/sync:run",
+        message: "Erreur de synchronisation.",
+      });
     }
   }
 

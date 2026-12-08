@@ -31,7 +31,8 @@ interface RawEventRow {
   calendar_id?: string;
   [key: string]: unknown;
 }
-import { getAccessibleSpaceIds, isGlobalAdmin } from "@/lib/auth/check-access";
+import { getAccessibleSpaceIds } from "@/lib/auth/check-access";
+import { isOrgAdministrator } from "@/lib/auth/org-admin";
 import { searchSemantic, isEmbeddingConfiguredAsync } from "@/lib/ai/embeddings";
 import { rerankCandidates } from "@/lib/ai/rerank";
 import { fuseByRank } from "@/lib/search/rank-fusion";
@@ -41,6 +42,9 @@ import { getRequestOrgId } from "@/lib/org/get-request-org";
 import { isModuleActive } from "@/lib/modules/enablement";
 import { searchMedia } from "@/lib/media/search";
 import { searchMediaContent, type MediaContentHit } from "@/lib/media/ai/content-search";
+import { limitUserRoute } from "@/lib/http/route-rate-limit";
+import { escapeLike } from "@/lib/databases/like-escape";
+import { RATE_LIMITS } from "@/lib/rate-limit";
 
 /** Limite par défaut si absente ou invalide. */
 const DEFAULT_LIMIT = 20;
@@ -83,6 +87,9 @@ export async function GET(request: NextRequest) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ results: [] }, { status: 401 });
 
+  const limited = await limitUserRoute("search", user.id, RATE_LIMITS.search);
+  if (limited) return limited;
+
   // Cloisonnement multi-tenant : l'organisation sert de filtre à toutes les
   // passes de recherche ci-dessous (plein texte, sémantique, calendrier). Elle
   // n'est résolue que si l'utilisateur est membre du tenant du sous-domaine,
@@ -105,7 +112,8 @@ export async function GET(request: NextRequest) {
 
   // Déterminer les espaces accessibles
   const spaceIds = await getAccessibleSpaceIds(user);
-  const admin = isGlobalAdmin(user);
+  // Secret documents of others: only for administrators of this organisation.
+  const admin = await isOrgAdministrator(user, orgId);
 
   // Si filtre par espace, résoudre le slug vers l'ID
   let filteredSpaceId: string | null = null;
@@ -134,7 +142,7 @@ export async function GET(request: NextRequest) {
     ? sql`1=1`
     : sql`(d.classification != 'secret' OR d.created_by = ${user.id})`;
 
-  const pattern = `%${q}%`;
+  const pattern = `%${escapeLike(q)}%`;
 
   // ─── Chaque passe alimente sa propre liste, ordonnée selon son propre
   // critère de pertinence. La déduplication ne se fait qu'à l'intérieur
@@ -337,7 +345,7 @@ export async function GET(request: NextRequest) {
   // ─── Recherche dans les événements calendrier ──────────────────────────
   const eventList: SearchResultItem[] = [];
   try {
-    const eventPattern = `%${q}%`;
+    const eventPattern = `%${escapeLike(q)}%`;
 
     // Cloisonnement : ne garder que les calendriers rattachables à
     // l'organisation courante. Trois rattachements possibles, aucune branche
@@ -455,7 +463,7 @@ export async function GET(request: NextRequest) {
       // Contenu indexé (si l'indexation IA est active pour l'organisation), reclassé
       // selon l'interrupteur de la surface « search ». Un échec n'ôte rien au reste.
       mediaContent = (await searchMediaContent(user, orgId, q, { surface: "search" })).map(
-        ({ chunkText: _chunkText, ...hit }) => hit
+        ({ chunkText: _chunkText, classification: _classification, ...hit }) => hit
       );
     }
   } catch (error) {

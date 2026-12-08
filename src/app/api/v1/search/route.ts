@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { authenticateApiRequest, requireScope } from "@/lib/api/auth-api";
 import { apiSuccess, apiError } from "@/lib/api/response";
 import { getAccessibleSpaceIds } from "@/lib/auth/check-access";
+import { filterViewableDocuments } from "@/lib/auth/document-visibility";
 
 /**
  * GET /api/v1/search?q=... — Full-text search across documents.
@@ -47,6 +48,8 @@ export async function GET(request: Request) {
       s.name AS "spaceName",
       s.slug AS "spaceSlug",
       d.updated_at AS "updatedAt",
+      d.classification AS "classification",
+      d.created_by AS "createdBy",
       ts_rank(to_tsvector('french', coalesce(d.title, '') || ' ' || coalesce(d.content_text, '')), plainto_tsquery('french', ${query})) AS rank
     FROM documents d
     JOIN spaces s ON s.id = d.space_id
@@ -54,8 +57,16 @@ export async function GET(request: Request) {
       AND d.is_folder = false
       AND to_tsvector('french', coalesce(d.title, '') || ' ' || coalesce(d.content_text, '')) @@ plainto_tsquery('french', ${query})
     ORDER BY rank DESC
-    LIMIT ${limit}
+    LIMIT ${limit * 4}
   `);
 
-  return apiSuccess(results.rows);
+  // Classification et droit par document : filtré après coup, d'où le
+  // sur-échantillonnage de la requête ; classification et auteur ne sortent pas.
+  const visible = await filterViewableDocuments(
+    user,
+    results.rows as unknown as Array<{ id: string; spaceId: string; classification: string; createdBy: string | null }>
+  );
+  return apiSuccess(
+    visible.slice(0, limit).map(({ classification: _c, createdBy: _a, ...rest }) => rest)
+  );
 }

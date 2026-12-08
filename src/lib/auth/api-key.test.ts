@@ -10,4 +10,9 @@ describe("API_KEY_SCOPES", () => {
     expect(API_KEY_SCOPES).toContain("media:write");
     expect(API_KEY_SCOPES as readonly string[]).not.toContain("media:delete");
   });
+
+  it("contient les portées bases de données, sans implication de lecture par l'écriture", () => {
+    expect(API_KEY_SCOPES).toContain("databases:read");
+    expect(API_KEY_SCOPES).toContain("databases:write");
+  });
 });

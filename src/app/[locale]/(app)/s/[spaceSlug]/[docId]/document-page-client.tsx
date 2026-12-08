@@ -54,6 +54,8 @@ import { useSpaceAppearance } from "@/hooks/use-space-appearance";
 import { useNetworkStatus } from "@/hooks/use-network-status";
 import { SyncStatusIndicator } from "@/components/sync-status-indicator";
 import { enqueue as enqueuePendingOp } from "@/lib/offline/pending-queue";
+import { isOfflineCacheable } from "@/lib/offline/offline-policy";
+import { purgeDocumentOfflineCopy } from "@/lib/offline/cache-manager";
 import { validateExternalUrl } from "@/lib/security/url-validator";
 import { toast } from "sonner";
 import {
@@ -331,13 +333,22 @@ export default function DocumentPageClient({
   useSpaceAppearance(spaceSlug);
 
   // Collaboration hooks
-  const { provider, ydoc, isConnected, isSynced, connectionError, pendingUpdates, ydocReady } = useCollaboration({
+  const { provider, ydoc, isConnected, isSynced, connectionError, accessLost, downgradedToReadOnly, pendingUpdates, ydocReady } = useCollaboration({
     documentId: docId,
     token: wsToken,
     enabled: !!wsToken && !!doc,
+    persistOffline: isOfflineCacheable(doc?.classification),
   });
 
   const { isOnline } = useNetworkStatus();
+
+  // Droits retirés en cours d'édition : annonce aux lecteurs d'écran via le toast (région aria-live).
+  useEffect(() => {
+    if (downgradedToReadOnly) toast.warning(t("toasts.readOnlyDowngraded"));
+  }, [downgradedToReadOnly, t]);
+  useEffect(() => {
+    if (accessLost) toast.error(t("toasts.accessLost"));
+  }, [accessLost, t]);
 
   // Lock collab mode: once synced, stay in collab mode to prevent editor re-creation
   // which causes "ystate is undefined" crashes on reconnect
@@ -388,8 +399,10 @@ export default function DocumentPageClient({
           throw new Error(`HTTP ${res.status}`);
         }
       } catch {
-        // Network error or server error — queue for later sync
+        // Network error or server error — queue for later sync. Un contenu confidentiel ou
+        // secret n'est jamais mis en file dans le navigateur (ASVS V14.3.3).
         try {
+          if (!isOfflineCacheable(doc.classification)) throw new Error("classified");
           await enqueuePendingOp("markdown-save", {
             documentId: doc.id,
             content: markdown,
@@ -431,6 +444,7 @@ export default function DocumentPageClient({
       });
       if (res.ok) {
         setDoc({ ...doc, classification });
+        if (!isOfflineCacheable(classification)) void purgeDocumentOfflineCopy(doc.id);
         toast.success(t("toasts.classificationUpdated"));
       } else {
         const data = await res.json();
@@ -490,7 +504,10 @@ export default function DocumentPageClient({
     (async () => {
       try {
         // Valider que l'URL provient de libraries.excalidraw.com (protection SSRF)
-        const decoded = decodeURIComponent(addLibraryParam);
+        // `URLSearchParams.get` a déjà décodé la valeur : un second
+        // `decodeURIComponent` permettrait de contourner la validation par
+        // double encodage (ASVS 5.0 L2, item 39).
+        const decoded = addLibraryParam;
         const validationError = validateExternalUrl(decoded);
         if (validationError) return;
 
@@ -622,7 +639,9 @@ export default function DocumentPageClient({
   // Un seul message d'état à la fois, par ordre de priorité : une erreur de
   // connexion prime sur l'enregistrement en cours, qui prime sur l'horodatage.
   const status: { text: string; tone: "error" | "saving" | "idle"; title?: string } | null =
-    connectionError
+    accessLost
+      ? { text: t("toasts.accessLost"), tone: "error" }
+      : connectionError
       ? { text: connectionError, tone: "error" }
       : saving
         ? { text: t("saving"), tone: "saving" }
@@ -910,7 +929,7 @@ export default function DocumentPageClient({
               key={`editor-${doc.id}-${collabActive ? "collab" : "solo"}`}
               content={doc.content}
               onSave={collabActive ? undefined : handleSave}
-              editable={!lockedByOther}
+              editable={!lockedByOther && !downgradedToReadOnly && !accessLost}
               spaceId={doc.spaceId}
               documentId={doc.id}
               placeholder={t("placeholder")}

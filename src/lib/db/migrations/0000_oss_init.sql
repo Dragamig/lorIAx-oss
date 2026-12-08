@@ -102,6 +102,8 @@ CREATE TABLE "audit_logs" (
 	"action" varchar(255) NOT NULL,
 	"details" jsonb,
 	"ip" varchar(45),
+	"outcome" varchar(16),
+	"request_id" varchar(64),
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
@@ -281,6 +283,8 @@ CREATE TABLE "design_templates" (
 	"category" varchar(100),
 	"created_by" uuid NOT NULL,
 	"is_global" boolean DEFAULT false NOT NULL,
+	"organization_id" uuid,
+	"is_system" boolean DEFAULT false NOT NULL,
 	"space_id" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
@@ -551,11 +555,13 @@ CREATE TABLE "onboarding_progress" (
 CREATE TABLE "password_reset_tokens" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"user_id" uuid NOT NULL,
-	"token" varchar(64) NOT NULL,
+	"token" varchar(64),
+	"token_hash" varchar(64),
 	"expires_at" timestamp with time zone NOT NULL,
 	"used_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "password_reset_tokens_token_unique" UNIQUE("token")
+	CONSTRAINT "password_reset_tokens_token_unique" UNIQUE("token"),
+	CONSTRAINT "password_reset_tokens_token_hash_unique" UNIQUE("token_hash")
 );
 --> statement-breakpoint
 CREATE TABLE "public_shares" (
@@ -682,6 +688,8 @@ CREATE TABLE "templates" (
 	"category" varchar(100),
 	"created_by" uuid NOT NULL,
 	"is_global" boolean DEFAULT false NOT NULL,
+	"organization_id" uuid,
+	"is_system" boolean DEFAULT false NOT NULL,
 	"space_id" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
@@ -785,6 +793,7 @@ CREATE TABLE "users" (
 	"theme_preferences" jsonb DEFAULT '{}',
 	"token_invalidated_at" timestamp with time zone,
 	"must_reset_password" boolean DEFAULT false NOT NULL,
+	"suspended_at" timestamp with time zone,
 	"email_verified_at" timestamp with time zone DEFAULT now(),
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -820,7 +829,7 @@ CREATE TABLE "webhooks" (
 	"space_id" uuid,
 	"url" varchar(2048) NOT NULL,
 	"events" jsonb DEFAULT '[]' NOT NULL,
-	"secret" varchar(64) NOT NULL,
+	"secret" varchar(512) NOT NULL,
 	"active" boolean DEFAULT true NOT NULL,
 	"failure_count" integer DEFAULT 0 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -1458,7 +1467,8 @@ CREATE TABLE "auth_sessions" (
 	"auth_time" timestamp with time zone DEFAULT now() NOT NULL,
 	"last_seen_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"revoked_at" timestamp with time zone,
-	"user_agent" varchar(120)
+	"user_agent" varchar(120),
+	"ip_hint" varchar(64)
 );
 --> statement-breakpoint
 CREATE TABLE "mfa_backup_codes" (
@@ -1523,6 +1533,7 @@ ALTER TABLE "dashboards" ADD CONSTRAINT "dashboards_space_id_spaces_id_fk" FOREI
 ALTER TABLE "dashboards" ADD CONSTRAINT "dashboards_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "design_snapshots" ADD CONSTRAINT "design_snapshots_document_id_documents_id_fk" FOREIGN KEY ("document_id") REFERENCES "public"."documents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "design_templates" ADD CONSTRAINT "design_templates_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "design_templates" ADD CONSTRAINT "design_templates_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "design_templates" ADD CONSTRAINT "design_templates_space_id_spaces_id_fk" FOREIGN KEY ("space_id") REFERENCES "public"."spaces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "document_collab_states" ADD CONSTRAINT "document_collab_states_document_id_documents_id_fk" FOREIGN KEY ("document_id") REFERENCES "public"."documents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "document_comments" ADD CONSTRAINT "document_comments_document_id_documents_id_fk" FOREIGN KEY ("document_id") REFERENCES "public"."documents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -1592,6 +1603,7 @@ ALTER TABLE "team_members" ADD CONSTRAINT "team_members_user_id_users_id_fk" FOR
 ALTER TABLE "teams" ADD CONSTRAINT "teams_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "teams" ADD CONSTRAINT "teams_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "templates" ADD CONSTRAINT "templates_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "templates" ADD CONSTRAINT "templates_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "templates" ADD CONSTRAINT "templates_space_id_spaces_id_fk" FOREIGN KEY ("space_id") REFERENCES "public"."spaces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "user_database_columns" ADD CONSTRAINT "user_database_columns_database_id_user_databases_id_fk" FOREIGN KEY ("database_id") REFERENCES "public"."user_databases"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "user_database_groups" ADD CONSTRAINT "user_database_groups_space_id_spaces_id_fk" FOREIGN KEY ("space_id") REFERENCES "public"."spaces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -1717,6 +1729,7 @@ CREATE INDEX "idx_api_keys_prefix" ON "api_keys" USING btree ("key_prefix");--> 
 CREATE INDEX "audit_logs_user_id_idx" ON "audit_logs" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "audit_logs_action_idx" ON "audit_logs" USING btree ("action");--> statement-breakpoint
 CREATE INDEX "audit_logs_created_at_idx" ON "audit_logs" USING btree ("created_at");--> statement-breakpoint
+CREATE INDEX "audit_logs_request_id_idx" ON "audit_logs" USING btree ("request_id");--> statement-breakpoint
 CREATE INDEX "idx_user_database_automation_runs_automation" ON "automation_runs" USING btree ("automation_id","triggered_at");--> statement-breakpoint
 CREATE INDEX "idx_user_database_automations_database" ON "automations" USING btree ("database_id");--> statement-breakpoint
 CREATE INDEX "idx_user_database_automations_space" ON "automations" USING btree ("space_id");--> statement-breakpoint
@@ -1747,6 +1760,7 @@ CREATE INDEX "idx_calendars_org" ON "calendars" USING btree ("organization_id");
 CREATE INDEX "idx_dashboard_widgets_dashboard" ON "dashboard_widgets" USING btree ("dashboard_id");--> statement-breakpoint
 CREATE INDEX "idx_dashboards_space" ON "dashboards" USING btree ("space_id");--> statement-breakpoint
 CREATE INDEX "idx_design_snapshots_document" ON "design_snapshots" USING btree ("document_id");--> statement-breakpoint
+CREATE INDEX "idx_design_templates_org" ON "design_templates" USING btree ("organization_id");--> statement-breakpoint
 CREATE INDEX "idx_comments_document" ON "document_comments" USING btree ("document_id");--> statement-breakpoint
 CREATE INDEX "idx_comments_parent" ON "document_comments" USING btree ("parent_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "idx_embeddings_doc_chunk" ON "document_embeddings" USING btree ("document_id","chunk_index");--> statement-breakpoint
@@ -1791,7 +1805,6 @@ CREATE INDEX "idx_mindmap_snapshots_document" ON "mindmap_snapshots" USING btree
 CREATE INDEX "idx_notifications_user" ON "notifications" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "idx_notifications_user_read" ON "notifications" USING btree ("user_id","read");--> statement-breakpoint
 CREATE INDEX "idx_reset_tokens_user" ON "password_reset_tokens" USING btree ("user_id");--> statement-breakpoint
-CREATE INDEX "idx_reset_tokens_token" ON "password_reset_tokens" USING btree ("token");--> statement-breakpoint
 CREATE INDEX "idx_public_shares_document" ON "public_shares" USING btree ("document_id");--> statement-breakpoint
 CREATE INDEX "idx_public_shares_token" ON "public_shares" USING btree ("token");--> statement-breakpoint
 CREATE INDEX "idx_shared_presets_user" ON "shared_presets" USING btree ("user_id");--> statement-breakpoint
@@ -1807,6 +1820,7 @@ CREATE INDEX "idx_tasks_document" ON "tasks" USING btree ("document_id");--> sta
 CREATE INDEX "idx_tasks_calendar_event" ON "tasks" USING btree ("calendar_event_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "idx_tasks_document_node" ON "tasks" USING btree ("document_id","node_id");--> statement-breakpoint
 CREATE INDEX "idx_teams_org" ON "teams" USING btree ("organization_id");--> statement-breakpoint
+CREATE INDEX "idx_templates_org" ON "templates" USING btree ("organization_id");--> statement-breakpoint
 CREATE INDEX "idx_user_db_columns_database" ON "user_database_columns" USING btree ("database_id");--> statement-breakpoint
 CREATE INDEX "idx_user_database_groups_space" ON "user_database_groups" USING btree ("space_id");--> statement-breakpoint
 CREATE INDEX "idx_user_database_recents_opened" ON "user_database_recents" USING btree ("user_id","opened_at");--> statement-breakpoint
@@ -1826,6 +1840,7 @@ CREATE INDEX "idx_webhooks_user" ON "webhooks" USING btree ("user_id");--> state
 CREATE INDEX "idx_webhooks_active" ON "webhooks" USING btree ("active");--> statement-breakpoint
 CREATE INDEX "idx_webhooks_org" ON "webhooks" USING btree ("organization_id");--> statement-breakpoint
 CREATE INDEX "idx_whiteboard_snapshots_document" ON "whiteboard_snapshots" USING btree ("document_id");--> statement-breakpoint
+CREATE INDEX "ai_usage_logs_created_at_idx" ON "ai_usage_logs" USING btree ("created_at");--> statement-breakpoint
 CREATE INDEX "idx_org_members_user" ON "organization_members" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "idx_chat_members_user" ON "chat_channel_members" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "idx_chat_channels_org" ON "chat_channels" USING btree ("organization_id");--> statement-breakpoint

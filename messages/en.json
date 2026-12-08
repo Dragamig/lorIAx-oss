@@ -44,7 +44,7 @@
       "emailLabel": "Email",
       "emailPlaceholder": "you@organization.com",
       "passwordLabel": "Password",
-      "passwordPlaceholder": "8 characters minimum",
+      "passwordPlaceholder": "12 characters minimum",
       "submit": "Create account",
       "submitting": "Creating…",
       "alreadyAccount": "Already have an account?",
@@ -86,7 +86,7 @@
       "requestNew": "Request a new link",
       "errors": {
         "passwordMismatch": "Passwords do not match",
-        "passwordTooShort": "Password must be at least 8 characters",
+        "passwordTooShort": "Password must be at least 12 characters",
         "default": "Failed to reset password",
         "networkError": "Network error"
       }
@@ -100,7 +100,7 @@
       "submit": "Save",
       "submitting": "Saving…",
       "errors": {
-        "passwordTooShort": "Password must be at least 8 characters",
+        "passwordTooShort": "Password must be at least 12 characters",
         "passwordMismatch": "Passwords do not match",
         "default": "An error occurred"
       }
@@ -197,6 +197,10 @@
       "nextTip": "Go to code verification",
       "verifyTitle": "Verification",
       "verifySubtitle": "Enter the 6-digit code shown by the app.",
+      "emailCodeLabel": "Code received by email or from an administrator",
+      "emailCodeHelp": "A 6-digit code was just sent to your account email. It is required to activate your first factor. Without email, an administrator can give you one (valid for 24 hours).",
+      "emailCodeWrong": "Email code incorrect or expired. Restart enrollment to receive a new code.",
+      "emailCodeNotSent": "The email code could not be sent. Ask an administrator for an enrollment code.",
       "wrongCode": "Incorrect code. Check your device clock and try again.",
       "backToQr": "Back to the QR code",
       "activated": "Authenticator app enabled.",
@@ -250,6 +254,21 @@
       "reauthRequired": "Your sign-in is too old to confirm this action.",
       "reauthLogin": "Sign in again",
       "reauthLoginTip": "Sign out, then sign in again to confirm this action"
+    },
+    "sessionsProfile": {
+      "title": "Connected devices",
+      "loading": "Loading sessions…",
+      "loadError": "Unable to load sessions.",
+      "retry": "Retry",
+      "retryTip": "Reload the session list",
+      "empty": "No active session.",
+      "current": "This device",
+      "lastSeen": "Last activity: {date}",
+      "unknownDevice": "Unknown device",
+      "revokeTip": "Sign out this device",
+      "revokeCurrentTip": "Sign out this device (you will be signed out)",
+      "revoked": "Session revoked",
+      "revokeError": "Could not revoke the session, try again."
     },
     "mfaProfile": {
       "title": "Security",
@@ -1311,6 +1330,8 @@
       "linkCopied": "Link copied to clipboard",
       "saved": "Document saved",
       "savePending": "Save pending — will sync automatically",
+      "readOnlyDowngraded": "Your edit rights were removed: the document is now read-only.",
+      "accessLost": "You no longer have access to this document.",
       "saveError": "Error saving document",
       "iconChangeError": "Error changing icon",
       "classificationUpdated": "Classification updated",
@@ -2147,6 +2168,7 @@
         "quota": "Quota reached",
         "forbidden": "Access to this space denied",
         "server": "Server error",
+        "rate_limited": "Too many requests, try again shortly",
         "interrupted": "Upload interrupted. Resume it when the connection is back."
       },
       "browse": "Browse",
@@ -3273,6 +3295,8 @@
     "scopeWebhooks": "Webhooks",
     "scopeMediaRead": "Media library (read)",
     "scopeMediaWrite": "Media library (write)",
+    "scopeDatabasesRead": "Databases (read)",
+    "scopeDatabasesWrite": "Databases (write)",
     "scopeCalendarsRead": "Calendar (read)",
     "scopeCalendarsWrite": "Calendar (write)",
     "revokeConfirmTitle": "Revoke the key “{name}”?",

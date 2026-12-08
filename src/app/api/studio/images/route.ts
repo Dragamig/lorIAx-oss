@@ -9,6 +9,9 @@ import { eq, or, isNull, and } from "drizzle-orm";
 import { requireOrgScoped, OrgScopeError } from "@/lib/auth/require-org-scoped";
 import { randomUUID } from "crypto";
 import { validateImageUpload } from "@/lib/images/validate-upload";
+import { rejectOversizedBody } from "@/lib/http/body-limit";
+import { limitUserRoute } from "@/lib/http/route-rate-limit";
+import { RATE_LIMITS } from "@/lib/rate-limit";
 
 /**
  * Bibliothèque d'images du studio.
@@ -88,6 +91,14 @@ export async function POST(req: NextRequest) {
     if (e instanceof OrgScopeError) return e.response;
     throw e;
   }
+
+  const limited = await limitUserRoute("upload", ctx.user.id, RATE_LIMITS.upload);
+
+  if (limited) return limited;
+
+  const oversized = rejectOversizedBody(req, 10 * 1024 * 1024);
+
+  if (oversized) return oversized;
 
   const formData = await req.formData();
   const file = formData.get("file") as File | null;

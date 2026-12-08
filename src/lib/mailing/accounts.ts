@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -84,7 +85,8 @@ export async function upsertAccount(
   ) {
     throw new PasswordRequiredError();
   }
-  const passwordEnc = resolvePasswordForWrite(input.password, existing?.passwordEnc ?? null);
+  const rowId = existing?.id ?? randomUUID();
+  const passwordEnc = resolvePasswordForWrite(input.password, existing?.passwordEnc ?? null, rowId);
   const { password: _password, ...fields } = input;
   void _password;
   const values = { ...fields, passwordEnc, updatedAt: new Date() };
@@ -92,7 +94,7 @@ export async function upsertAccount(
   if (!existing) {
     const [created] = await db
       .insert(mailAccounts)
-      .values({ ...values, organizationId: orgId, userId, status: "unverified", statusMessage: null })
+      .values({ ...values, id: rowId, organizationId: orgId, userId, status: "unverified", statusMessage: null })
       .returning();
     invalidateTransport(created.id);
     return created;

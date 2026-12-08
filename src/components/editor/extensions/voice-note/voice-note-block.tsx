@@ -123,6 +123,8 @@ function processFailureMessage(
   switch (errorCode) {
     case "ai_failed":
       return "Le traitement n'a pas abouti. Vous pouvez le relancer.";
+    case "ai_classification_refused":
+      return "Cette note est classifiée au-dessus du niveau accepté par le fournisseur IA configuré (hébergé hors de l'instance). Utilisez un fournisseur local ou réduisez la classification du document.";
     case "ai_stalled":
       return "Le traitement a été interrompu avant d'aboutir. Vous pouvez le relancer.";
     case "ai_empty_token_limit":

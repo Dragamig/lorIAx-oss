@@ -1,15 +1,16 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/get-user";
-import { hasGlobalRole } from "@/lib/auth/rbac";
+import { hasGlobalRole, INSTANCE_ADMIN_ONLY_MESSAGE } from "@/lib/auth/rbac";
 import {
   getReindexStatus,
   getCurrentEmbeddingIndex,
   runEmbeddingReindex,
 } from "@/lib/ai/embedding-reindex";
 
+// Instance-wide operation (shared embedding index, schema change): super_admin.
 async function requireAdmin() {
   const user = await getSessionUser();
-  if (!user || !hasGlobalRole(user.globalRole, "admin")) {
+  if (!user || !hasGlobalRole(user.globalRole, "super_admin")) {
     return null;
   }
   return user;
@@ -18,7 +19,7 @@ async function requireAdmin() {
 /** Statut courant de la ré-indexation (polling UI). */
 export async function GET() {
   if (!(await requireAdmin())) {
-    return NextResponse.json({ error: "Non autorisé" }, { status: 403 });
+    return NextResponse.json({ error: INSTANCE_ADMIN_ONLY_MESSAGE }, { status: 403 });
   }
   const [status, current] = await Promise.all([
     getReindexStatus(),
@@ -34,7 +35,7 @@ export async function GET() {
  */
 export async function POST() {
   if (!(await requireAdmin())) {
-    return NextResponse.json({ error: "Non autorisé" }, { status: 403 });
+    return NextResponse.json({ error: INSTANCE_ADMIN_ONLY_MESSAGE }, { status: 403 });
   }
 
   const status = await getReindexStatus();

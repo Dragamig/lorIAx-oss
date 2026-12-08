@@ -87,6 +87,9 @@ export async function POST(request: Request) {
       keyPrefix,
       scopes,
       expiresAt,
+      // Même horloge (application) que `users.tokenInvalidatedAt`, comparée à
+      // la validation d'une clé : pas de dérive avec l'horloge de la base.
+      createdAt: new Date(),
     })
     .returning({
       id: apiKeys.id,

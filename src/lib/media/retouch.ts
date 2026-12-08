@@ -28,7 +28,7 @@ export type SaveRetouchResult =
   | { ok: true; media: Media; duplicate: boolean; quota: QuotaVerdict; /** Id de ligne de la version créée (mode version). */ versionId?: string }
   | {
       ok: false;
-      status: 400 | 403 | 404 | 409 | 413 | 415 | 507 | 500;
+      status: 400 | 403 | 404 | 409 | 413 | 415 | 422 | 503 | 507 | 500;
       error: string;
       quota?: QuotaVerdict;
     };

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { beginTotpEnrollment } from "@/lib/auth/mfa/service";
 import { safeErrorResponse } from "@/lib/api/safe-error";
+import { issueEnrollmentProof } from "@/lib/auth/mfa/enroll-proof";
 import { readBody, requireMfaUser, requireReauth } from "../../guard";
 
 /** Début d'enrôlement TOTP : secret, URI otpauth et QR. Mot de passe requis. */
@@ -13,7 +14,9 @@ export async function POST(req: Request) {
 
   try {
     const name = typeof body.name === "string" ? body.name : undefined;
-    return NextResponse.json(await beginTotpEnrollment(user.id, user.email, name));
+    const begin = await beginTotpEnrollment(user.id, user.email, name);
+    const proof = await issueEnrollmentProof(user.id, user.email);
+    return NextResponse.json({ ...begin, emailProofRequired: proof.required, emailProofSent: proof.sent });
   } catch (err) {
     return safeErrorResponse(err, { context: "mfa/totp/enroll" });
   }

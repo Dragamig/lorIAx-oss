@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { mutate as swrMutate } from "swr";
+import { backgroundFetchInit } from "@/lib/auth/background-request";
 
 export interface MyStatus {
   status: string;
@@ -28,7 +29,7 @@ export function useMyStatus() {
   }, []);
 
   const heartbeat = useCallback(async () => {
-    await fetch("/api/me/status", { method: "PATCH" });
+    await fetch("/api/me/status", { method: "PATCH", ...backgroundFetchInit });
   }, []);
 
   const update = useCallback(async (payload: UpdatePayload) => {

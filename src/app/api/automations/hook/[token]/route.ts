@@ -5,14 +5,19 @@ import { userDatabaseAutomations } from "@/lib/db/schema";
 import { and, eq, sql } from "drizzle-orm";
 import { getSetting } from "@/lib/settings/system-settings";
 import { executeAutomation } from "@/lib/automations/executor";
-import { verifyWebhookSecret, buildWebhookPayload, buildLastReceived, tallyFormIdMismatch } from "@/lib/automations/webhook-inbound";
+import { verifyWebhookRequest, buildWebhookPayload, buildLastReceived, tallyFormIdMismatch } from "@/lib/automations/webhook-inbound";
 import { markSubmissionDone, releaseSubmission, reserveSubmission, tallyResponseIdFromBody } from "@/lib/integrations/tally/submission-claims";
+import { checkRateLimitAsync } from "@/lib/rate-limit";
+import { clientIpFromHeaders } from "@/lib/client-ip";
 import type { AutomationRow } from "@/lib/automations/actions/types";
 
+import logger from "@/lib/logger";
 type RouteParams = { params: Promise<{ token: string }> };
 
 // Borne défensive du corps de la requête entrante (endpoint public).
 const MAX_BODY_BYTES = 100 * 1024; // 100 Ko
+const HOOK_PER_IP_PER_MIN = 60;
+const HOOK_PER_TOKEN_PER_MIN = 60;
 
 /**
  * Endpoint PUBLIC (non authentifié) du webhook entrant. L'automatisation est
@@ -33,6 +38,15 @@ export async function POST(request: Request, { params }: RouteParams) {
     return NextResponse.json({ error: "Introuvable" }, { status: 404 });
   }
 
+  // Débit de l'endpoint public (V2.2.1/V13) : plafond par IP avant toute lecture
+  // en base, puis par jeton. Les quotas d'exécution restent en aval.
+  const ip = clientIpFromHeaders(request.headers) ?? "noip";
+  const perIp = await checkRateLimitAsync(`hookin:ip:${ip}`, { maxRequests: HOOK_PER_IP_PER_MIN, windowMs: 60_000 });
+  const perToken = await checkRateLimitAsync(`hookin:tok:${token}`, { maxRequests: HOOK_PER_TOKEN_PER_MIN, windowMs: 60_000 });
+  if (!perIp.success || !perToken.success) {
+    return NextResponse.json({ error: "Trop de requêtes" }, { status: 429 });
+  }
+
   const [automation] = await db
     .select()
     .from(userDatabaseAutomations)
@@ -47,8 +61,18 @@ export async function POST(request: Request, { params }: RouteParams) {
     return NextResponse.json({ error: "Introuvable" }, { status: 404 });
   }
 
+  // Lecture bornée du corps (jamais évalué) : nécessaire avant l'authentification
+  // pour vérifier une signature HMAC du corps brut.
+  const rawText = await readBodyBounded(request, MAX_BODY_BYTES);
+
   const cfg = (automation.triggerConfig ?? {}) as { secret?: string };
-  if (!verifyWebhookSecret(cfg, request.headers.get("x-webhook-secret"))) {
+  if (
+    !verifyWebhookRequest(cfg, {
+      secret: request.headers.get("x-webhook-secret"),
+      signature: request.headers.get("x-webhook-signature"),
+      rawBody: rawText ?? "",
+    })
+  ) {
     // Message générique : ne pas distinguer "secret manquant" de "secret invalide".
     return NextResponse.json({ error: "Introuvable" }, { status: 404 });
   }
@@ -60,9 +84,6 @@ export async function POST(request: Request, { params }: RouteParams) {
   // Automatisme désactivé : jeton et secret valides, le corps est mémorisé (réponse de test
   // pour configurer la correspondance des champs) mais rien n'est exécuté.
 
-  // Lecture bornée du corps : au-delà de MAX_BODY_BYTES, on tronque la lecture
-  // sans jamais évaluer le contenu (défense contre un corps monstrueux).
-  const rawText = await readBodyBounded(request, MAX_BODY_BYTES);
   if (rawText === null) {
     return NextResponse.json({ error: "Corps de requête trop volumineux" }, { status: 413 });
   }
@@ -95,7 +116,7 @@ export async function POST(request: Request, { params }: RouteParams) {
       })
       .where(eq(userDatabaseAutomations.id, automation.id));
   } catch (e) {
-    console.error("[hook] lastReceived non enregistré", e instanceof Error ? e.message : e);
+    logger.error({ err: e }, "[hook] lastReceived non enregistré");
   }
 
   if (!automation.enabled) {

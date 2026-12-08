@@ -29,7 +29,7 @@ Une clé API donne accès à l'API LorIAx v1 depuis une application externe. Ell
 
 1. Cliquez sur **Nouvelle clé**.
 2. Saisissez un **Nom**.
-3. Cochez au moins une **Permissions** : **Documents (lecture)**, **Documents (écriture)**, **Espaces (lecture)**, **Espaces (écriture)**, **Recherche**, **Webhooks**, **Calendrier (lecture)**, **Calendrier (écriture)**, **Médiathèque (lecture)**, **Médiathèque (écriture)**. **Tout sélectionner** coche tout.
+3. Cochez au moins une **Permissions** : **Documents (lecture)**, **Documents (écriture)**, **Espaces (lecture)**, **Espaces (écriture)**, **Recherche**, **Webhooks**, **Calendrier (lecture)**, **Calendrier (écriture)**, **Médiathèque (lecture)**, **Médiathèque (écriture)**, **Bases de données (lecture)**, **Bases de données (écriture)**. **Tout sélectionner** coche tout.
 4. Choisissez l'**Expiration** : **Pas d'expiration**, **30 jours**, **90 jours**, **180 jours** ou **1 an**.
 5. Cliquez sur **Créer la clé**.
 6. Copiez la clé tout de suite : elle ne sera plus visible après. Puis **Compris, fermer**.
@@ -55,6 +55,8 @@ Routes et permissions :
 - `/api/v1/webhooks` : **Webhooks**.
 - `/api/v1/calendars` et `/api/v1/events` : **Calendrier (lecture)** pour lire, **Calendrier (écriture)** pour créer, modifier ou supprimer.
 - `/api/v1/media` : **Médiathèque**, détaillé dans la fiche Médiathèque.
+- `GET /api/v1/databases`, `GET /api/v1/databases/{id}`, `GET` sur ses colonnes, lignes (`/rows`, `/rows/{rowId}`) et vues (`/views`, `/views/{viewId}`) : **Bases de données (lecture)**. La liste ne renvoie que les bases des espaces auxquels vous avez accès.
+- `POST /api/v1/databases`, `PATCH` et `DELETE /api/v1/databases/{id}`, `POST`, `PATCH` et `DELETE` sur ses colonnes, lignes et vues : **Bases de données (écriture)** et droit d'édition sur l'espace. Les types de colonne `text`, `number`, `date`, `select`, `checkbox`, `url` et `email` sont écrivables ; les autres sont en lecture seule. Un `DELETE` de base l'archive. Limite : 100 lignes par ajout, 10 000 lignes dans la base pour lire une liste de lignes (422 au-delà).
 
 ### Créer un dossier ou un document en blocs riches
 
@@ -66,7 +68,8 @@ Routes et permissions :
 - **Contenu** : `content` (markdown) et `contentJson` (document Tiptap, racine `{"type":"doc","content":[...]}`) s'excluent l'un l'autre. Les deux ensemble répondent 400. Un corps qui n'est pas du JSON répond 400.
 - **Blocs acceptés** : paragraphe, titre, liste à puces, liste numérotée, liste de tâches, citation, bloc de code, séparateur, saut de ligne, encadré (`calloutBlock`), bloc repliable (`details`, `detailsSummary`, `detailsContent`), tableau (`table`, `tableRow`, `tableCell`, `tableHeader`), image et graphique (`chartBlock`).
 - **Styles de texte** : gras, italique, code, lien, barré, souligné.
-- **Blocs refusés** (400, « bloc non pris en charge ») : base de données, design, tableur, tableau blanc, carte mentale, carte, calendrier, chronologie, présentation, réunion, bloc synchronisé, bouton d'automatisation, bouton, fichier.
+- **Bloc base de données** (`databaseBlock`) : accepté si la clé porte aussi **Bases de données (lecture)** (sinon 403), si la base est dans le même espace que le document et accessible en lecture (sinon 400, « Base de données introuvable ou inaccessible »). 20 bases distinctes au plus par document.
+- **Blocs refusés** (400, « bloc non pris en charge ») : design, tableur, tableau blanc, carte mentale, carte, calendrier, chronologie, présentation, réunion, bloc synchronisé, bouton d'automatisation, bouton, fichier.
 - **Plafonds** : 512 Ko de JSON et 20 niveaux d'imbrication au plus.
 - **Liens** : `http`, `https`, `mailto`, `tel`, chemin interne commençant par `/`, ou ancre `#`.
 - **Images** : URL `http` ou `https`, ou chemin interne commençant par un seul `/`.

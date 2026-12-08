@@ -12,6 +12,7 @@ import { presentations, type Presentation } from "@/lib/db/schema-presentations"
 import { uploadFile } from "@/lib/storage/s3";
 import { countSlides, type Deck } from "./deck";
 
+import logger from "@/lib/logger";
 export const presentationKey = (id: string) => `presentations/${id}.json`;
 export const revisionPrefix = (id: string) => `presentations/${id}/`;
 export const revisionKey = (id: string, version: number) =>
@@ -62,7 +63,7 @@ export async function writeVersionedDeck(
     await uploadFile(revisionKey(id, expectedVersion + 1), Buffer.from(serialized), "application/json");
     await uploadFile(presentationKey(id), Buffer.from(serialized), "application/json");
   } catch (err) {
-    console.error("[presentations/versioned-write] Erreur S3 :", err);
+    logger.error({ err }, "[presentations/versioned-write] Erreur S3 :");
     // Compensation : sans elle la ligne reste à N+1 alors que l'objet courant
     // est encore à N, et le client (qui garde `expectedVersion = N`) prend un
     // 409 définitif sur son prochain enregistrement. Conditionnée à la version
@@ -79,7 +80,7 @@ export async function writeVersionedDeck(
         .set(restore)
         .where(and(eq(presentations.id, id), eq(presentations.version, expectedVersion + 1)));
     } catch (rollbackErr) {
-      console.error("[presentations/versioned-write] Compensation de version en échec :", rollbackErr);
+      logger.error({ err: rollbackErr }, "[presentations/versioned-write] Compensation de version en échec :");
     }
     return { status: "storage-error" };
   }

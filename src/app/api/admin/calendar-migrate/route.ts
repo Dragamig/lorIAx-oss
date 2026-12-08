@@ -8,6 +8,7 @@ import {
   ensureOrganizationCalendar,
 } from "@/lib/calendar/auto-provision";
 
+import logger from "@/lib/logger";
 export async function POST() {
   const user = await getSessionUser();
   if (!user || !hasGlobalRole(user.globalRole, "admin")) {
@@ -26,7 +27,7 @@ export async function POST() {
     teamsCreated = await migrateExistingTeams();
     orgCalId = await ensureOrganizationCalendar(user.id, orgId);
   } catch (err) {
-    console.error({ error: err }, "[api/admin/calendar-migrate]");
+    logger.error({ err }, "[api/admin/calendar-migrate]");
     return NextResponse.json({ error: "Erreur lors de la migration" }, { status: 500 });
   }
 

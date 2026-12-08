@@ -5,6 +5,7 @@ import { generateLiveKitToken } from "@/lib/meet/livekit-token";
 import { getLiveKitConfig } from "@/lib/meet/livekit-config";
 import { getMeetingByRoomNameInOrg, canAccessMeeting } from "@/lib/meet/rooms";
 import { z } from "zod";
+import { checkRateLimitAsync, RATE_LIMITS } from "@/lib/rate-limit";
 
 const tokenSchema = z.object({
   roomName: z.string().min(1).max(100),
@@ -14,6 +15,14 @@ export async function POST(req: NextRequest) {
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
+  }
+
+  const rl = await checkRateLimitAsync(`meet_token:${user.id}`, RATE_LIMITS.meetToken);
+  if (!rl.success) {
+    return NextResponse.json(
+      { error: "Trop de requêtes" },
+      { status: 429, headers: { "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)) } }
+    );
   }
 
   const lkConfig = await getLiveKitConfig();

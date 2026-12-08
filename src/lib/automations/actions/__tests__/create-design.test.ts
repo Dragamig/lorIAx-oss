@@ -98,7 +98,7 @@ describe("createDesignAction", () => {
     const ctx: ExecutionContext = { event: "manual", spaceId: "space-ctx" };
     const res = await createDesignAction.execute({ templateId: "tpl-1" }, automation, ctx);
 
-    expect(mockedInstantiate).toHaveBeenCalledWith("tpl-1", {}, { spaceId: "space-ctx" });
+    expect(mockedInstantiate).toHaveBeenCalledWith("tpl-1", {}, { spaceId: "space-ctx", orgId: "org-1" });
     expect(mockedRender).toHaveBeenCalledWith(fakeDesign, { format: "png" });
     expect(mockedUpload).not.toHaveBeenCalled();
     const input = mockedIngest.mock.calls[0][0];
@@ -200,7 +200,7 @@ describe("createDesignAction", () => {
     expect(mockedInstantiate).toHaveBeenCalledWith(
       "tpl-1",
       { heading: "Bonjour", author: "Alice", tag: "PROMO" },
-      { spaceId: "space-ctx" }
+      { spaceId: "space-ctx", orgId: "org-1" }
     );
   });
 
@@ -215,14 +215,14 @@ describe("createDesignAction", () => {
       automation,
       ctx
     );
-    expect(mockedInstantiate).toHaveBeenCalledWith("tpl-1", {}, { spaceId: "space-from-cell" });
+    expect(mockedInstantiate).toHaveBeenCalledWith("tpl-1", {}, { spaceId: "space-from-cell", orgId: "org-1" });
   });
 
   it("laisse spaceId indéfini si aucune source (template global géré en aval)", async () => {
     const auto: AutomationRow = { ...automation, spaceId: null };
     const ctx: ExecutionContext = { event: "manual" };
     await createDesignAction.execute({ templateId: "tpl-global" }, auto, ctx);
-    expect(mockedInstantiate).toHaveBeenCalledWith("tpl-global", {}, { spaceId: undefined });
+    expect(mockedInstantiate).toHaveBeenCalledWith("tpl-global", {}, { spaceId: undefined, orgId: "org-1" });
   });
 
   it("format pdf → ext/contentType pdf et clé .pdf", async () => {

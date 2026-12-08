@@ -44,7 +44,7 @@
       "emailLabel": "邮箱",
       "emailPlaceholder": "you@organization.com",
       "passwordLabel": "密码",
-      "passwordPlaceholder": "至少8个字符",
+      "passwordPlaceholder": "至少12个字符",
       "submit": "创建账户",
       "submitting": "创建中…",
       "alreadyAccount": "已有账户？",
@@ -86,7 +86,7 @@
       "requestNew": "重新发起申请",
       "errors": {
         "passwordMismatch": "两次输入的密码不一致",
-        "passwordTooShort": "密码至少需要8个字符",
+        "passwordTooShort": "密码至少需要12个字符",
         "default": "重置密码失败",
         "networkError": "网络错误"
       }
@@ -100,7 +100,7 @@
       "submit": "保存",
       "submitting": "保存中…",
       "errors": {
-        "passwordTooShort": "密码至少需要8个字符",
+        "passwordTooShort": "密码至少需要12个字符",
         "passwordMismatch": "两次输入的密码不一致",
         "default": "发生错误"
       }
@@ -197,6 +197,10 @@
       "nextTip": "前往代码验证",
       "verifyTitle": "验证",
       "verifySubtitle": "请输入应用显示的6位数字代码。",
+      "emailCodeLabel": "通过邮件或管理员获得的验证码",
+      "emailCodeHelp": "已向您的账户邮箱发送6位验证码。激活首个验证方式时需要输入。无法收到邮件时，管理员可提供一个验证码（24小时内有效）。",
+      "emailCodeWrong": "邮件验证码错误或已过期。请重新开始注册以获取新验证码。",
+      "emailCodeNotSent": "无法发送邮件验证码。请向管理员索取注册验证码。",
       "wrongCode": "代码不正确。请检查设备时间后重试。",
       "backToQr": "返回二维码",
       "activated": "验证器应用已启用。",
@@ -250,6 +254,21 @@
       "reauthRequired": "您的登录时间过久，无法确认此操作。",
       "reauthLogin": "重新登录",
       "reauthLoginTip": "退出后重新登录以确认此操作"
+    },
+    "sessionsProfile": {
+      "title": "已连接的设备",
+      "loading": "正在加载会话…",
+      "loadError": "无法加载会话。",
+      "retry": "重试",
+      "retryTip": "重新加载会话列表",
+      "empty": "没有活动会话。",
+      "current": "此设备",
+      "lastSeen": "最近活动：{date}",
+      "unknownDevice": "未知设备",
+      "revokeTip": "注销此设备",
+      "revokeCurrentTip": "注销此设备（您将被登出）",
+      "revoked": "会话已撤销",
+      "revokeError": "无法撤销会话，请重试。"
     },
     "mfaProfile": {
       "title": "安全",
@@ -1311,6 +1330,8 @@
       "linkCopied": "链接已复制到剪贴板",
       "saved": "文档已保存",
       "savePending": "保存待处理 — 将自动同步",
+      "readOnlyDowngraded": "您的编辑权限已被撤销：文档现为只读。",
+      "accessLost": "您已无权访问此文档。",
       "saveError": "保存时出错",
       "iconChangeError": "更改图标时出错",
       "classificationUpdated": "分类已更新",
@@ -2147,6 +2168,7 @@
         "quota": "已达配额",
         "forbidden": "无权访问此空间",
         "server": "服务器错误",
+        "rate_limited": "请求过于频繁，请稍后重试",
         "interrupted": "上传已中断。网络恢复后请继续。"
       },
       "browse": "浏览",
@@ -3273,6 +3295,8 @@
     "scopeWebhooks": "Webhooks",
     "scopeMediaRead": "媒体库(读取)",
     "scopeMediaWrite": "媒体库(写入)",
+    "scopeDatabasesRead": "数据库(读取)",
+    "scopeDatabasesWrite": "数据库(写入)",
     "scopeCalendarsRead": "日历(读取)",
     "scopeCalendarsWrite": "日历(写入)",
     "revokeConfirmTitle": "撤销密钥“{name}”?",

@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireTemplateReader } from "@/lib/presentations/template-access";
 import { ensureSeededTemplates, listTemplates } from "@/lib/presentations/templates";
 
+import logger from "@/lib/logger";
 export async function GET(req: NextRequest) {
   const ctx = await requireTemplateReader(req);
   if (ctx instanceof NextResponse) return ctx;
@@ -21,7 +22,7 @@ export async function GET(req: NextRequest) {
     });
     return NextResponse.json({ templates });
   } catch (err) {
-    console.error("[presentations/templates GET] Erreur :", err);
+    logger.error({ err }, "[presentations/templates GET] Erreur :");
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });
   }
 }

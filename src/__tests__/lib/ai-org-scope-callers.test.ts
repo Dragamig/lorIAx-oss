@@ -95,6 +95,13 @@ vi.mock("@/lib/voice-notes/store", () => ({
   updateVoiceNote: vi.fn(async () => ({})),
 }));
 
+// Le plafond de classification (R6) lit note, document et espace par jointures,
+// que le moteur SQL en mémoire ne sait pas exécuter. Il a ses propres tests ;
+// ici seule la portée d'organisation du fournisseur est observée.
+vi.mock("@/lib/ai/classification-sources", () => ({
+  isVoiceNoteAllowedForLocality: vi.fn(async () => true),
+}));
+
 import { runVoiceNoteProcessJob } from "@/lib/voice-notes/process";
 import { orgIdForAutomation, orgIdForSpace } from "@/lib/ai/org-scope";
 import { resolveActiveEmbeddingModel } from "@/lib/ai/embedding-dimensions";

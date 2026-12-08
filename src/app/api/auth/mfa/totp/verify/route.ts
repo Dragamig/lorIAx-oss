@@ -14,8 +14,19 @@ export async function POST(req: Request) {
   }
 
   try {
-    const result = await completeTotpEnrollment(user.id, body.factorId, body.code);
+    const result = await completeTotpEnrollment(
+      user.id,
+      body.factorId,
+      body.code,
+      typeof body.emailCode === "string" ? body.emailCode : undefined,
+    );
     if (!result.ok) {
+      if (result.reason === "email_proof") {
+        return NextResponse.json(
+          { error: "Code reçu par e-mail incorrect ou expiré", code: "email_proof_required" },
+          { status: 403 },
+        );
+      }
       return result.reason === "not_found"
         ? NextResponse.json({ error: "Enrôlement introuvable" }, { status: 404 })
         : NextResponse.json({ error: "Code incorrect", code: "invalid_code" }, { status: 400 });

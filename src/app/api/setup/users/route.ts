@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { users, spaces, teams, teamMembers } from "@/lib/db/schema";
 import { organizationMembers } from "@/lib/db/schema-org";
 import { eq } from "drizzle-orm";
-import bcrypt from "bcryptjs";
+import { hashPassword, verifyPassword } from "@/lib/auth/password-hash";
 import slugify from "slugify";
 import { initRepository } from "@/lib/git/repository";
 import { ensurePersonalCalendar } from "@/lib/calendar/auto-provision";
@@ -64,7 +64,7 @@ export async function POST(request: NextRequest) {
       }
       if (!u.password || u.password.length < 12) {
         errors.push(`Utilisateur ${line} : mot de passe trop court (12 car. min.)`);
-      } else if (!validateNewPassword(u.password).ok) {
+      } else if (!validateNewPassword(u.password, { email: u.email, name: u.name }).ok) {
         errors.push(`Utilisateur ${line} : mot de passe trop courant`);
       }
       if (u.role && !VALID_ROLES.includes(u.role)) {
@@ -111,7 +111,7 @@ export async function POST(request: NextRequest) {
       const email = u.email.toLowerCase().trim();
       const name = u.name.trim();
       const role = (u.role || "editor") as "super_admin" | "admin" | "editor" | "viewer";
-      const passwordHash = await bcrypt.hash(u.password, 10);
+      const passwordHash = await hashPassword(u.password);
 
       // Create user
       const [newUser] = await db

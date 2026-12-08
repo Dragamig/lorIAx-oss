@@ -1,3 +1,5 @@
+import { clientIpFromHeaders } from "@/lib/client-ip";
+import { cookieSecure, sessionCookieName } from "@/lib/auth/cookies";
 import { getToken } from "next-auth/jwt";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
@@ -7,6 +9,8 @@ import { LOCALES, DEFAULT_LOCALE, type Locale } from "@/i18n/config";
 import { getLiveKitUrlForCsp } from "@/lib/meet/livekit-config";
 import { isMediaReadPath } from "@/lib/media/frame-policy";
 import { getHttpHooks } from "@/lib/modules/hooks.http";
+import { isValidRequestId, neutralizeLogString, newRequestId, readRequestId } from "@/lib/log/sanitize";
+import { applyApiNoStore, applyPageNoStore } from "@/lib/security/cache-policy";
 import { checkWriteOrigin, appOriginsFromEnv } from "@/lib/security/write-origin";
 
 const publicPaths = ["/login", "/register", "/check-email", "/verify-email", "/forgot-password", "/reset-password", "/public", "/offline"];
@@ -45,6 +49,7 @@ export function isPublicAutomationHookPath(pathname: string): boolean {
 export function isPublicCronPath(pathname: string): boolean {
   return (
     pathname === "/api/cron/kb-index" ||
+    pathname === "/api/cron/media-index" ||
     pathname === "/api/cron/media-purge" ||
     pathname === "/api/cron/media-usages" ||
     pathname === "/api/cron/row-history-purge" ||
@@ -85,18 +90,24 @@ const THEME_SCRIPT_HASH = "'sha256-0bl3qfy2TVEcSqWbnPTaSfbqpT2811uzf4Q5tEMNsk0='
 const s3PublicUrl = process.env.S3_PUBLIC_URL || "http://localhost:3900";
 const wsUrl = process.env.WS_URL || "";
 
-export function buildCsp(nonce: string, livekitUrl: string): string {
+export function buildCsp(nonce: string, livekitUrl: string, production: boolean = cookieSecure()): string {
+  // `production` = instance servie en https (protocole réel de NEXTAUTH_URL), pas NODE_ENV :
+  // une instance OSS en http garde ws:// et http:// (visio, collaboration).
   // Extract LiveKit host for CSP connect-src (ws://host → wss://host)
   let livekitCsp = "";
   if (livekitUrl) {
     try {
       const parsed = new URL(livekitUrl.replace(/^ws:/, "http:").replace(/^wss:/, "https:"));
-      livekitCsp = ` wss://${parsed.host} ws://${parsed.host} https://${parsed.host} http://${parsed.host}`;
+      livekitCsp = production
+        ? ` wss://${parsed.host} https://${parsed.host}`
+        : ` wss://${parsed.host} ws://${parsed.host} https://${parsed.host} http://${parsed.host}`;
     } catch {
       // Invalid URL — skip
     }
   }
 
+  // Instance https : un WS_URL en ws:// est promu en wss:// (jamais de canal en clair).
+  const wsSource = production ? wsUrl.replace(/^ws:/, "wss:").replace(/^http:/, "https:") : wsUrl;
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' ${THEME_SCRIPT_HASH} 'strict-dynamic'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
@@ -107,7 +118,7 @@ export function buildCsp(nonce: string, livekitUrl: string): string {
     "font-src 'self' data: https://fonts.gstatic.com https://api.fontshare.com https://cdn.fontshare.com",
     "media-src 'self' blob:",
     "worker-src 'self' blob:",
-    `connect-src 'self' ${s3PublicUrl}${wsUrl ? ` ${wsUrl}` : ""}${livekitCsp} https://nominatim.openstreetmap.org${process.env.NODE_ENV === "development" ? " ws://localhost:* wss://localhost:*" : ""}`,
+    `connect-src 'self' ${s3PublicUrl}${wsSource ? ` ${wsSource}` : ""}${livekitCsp} https://nominatim.openstreetmap.org${!production ? " ws://localhost:* wss://localhost:*" : ""}`,
     `frame-src 'self' https://docs.google.com https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://www.dailymotion.com`,
     "object-src 'none'",
     "base-uri 'self'",
@@ -129,7 +140,7 @@ export function logEdgeSecurityEvent(
   details: Record<string, unknown> = {},
 ): void {
   try {
-    const fwd = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+    const fwd = clientIpFromHeaders(req.headers);
     console.warn(
       JSON.stringify({
         level: "warn",
@@ -137,9 +148,10 @@ export function logEdgeSecurityEvent(
         event,
         result: "denied",
         method: req.method,
-        path: req.nextUrl.pathname,
-        ip: fwd || req.headers.get("x-real-ip") || undefined,
-        userAgent: req.headers.get("user-agent")?.slice(0, 120),
+        path: neutralizeLogString(req.nextUrl.pathname, 300),
+        ip: fwd || undefined,
+        requestId: readRequestId(req),
+        userAgent: neutralizeLogString(req.headers.get("user-agent")?.slice(0, 120) ?? "") || undefined,
         ...details,
         time: new Date().toISOString(),
       }),
@@ -149,7 +161,29 @@ export function logEdgeSecurityEvent(
   }
 }
 
+/**
+ * Identifiant de requête (ASVS V16.2.1) : celui du proxy amont (`X-Request-Id`) s'il est
+ * sain, sinon un UUID neuf, jamais une valeur forgée avec contrôles ou séparateurs. Posé
+ * sur la requête (lisible par les gardes et le journal d'audit) et renvoyé en réponse.
+ */
 export default async function proxy(req: NextRequest) {
+  const inbound = req.headers.get("x-request-id");
+  const requestId = isValidRequestId(inbound) ? inbound : newRequestId();
+  try {
+    req.headers.set("x-request-id", requestId);
+  } catch {
+    // En-têtes immuables : l'identifiant ne sera que dans la réponse.
+  }
+  const res = await proxyRoutes(req);
+  try {
+    res.headers.set("x-request-id", requestId);
+  } catch {
+    // Réponse à en-têtes immuables (redirection externe) : sans conséquence.
+  }
+  return res;
+}
+
+async function proxyRoutes(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
   // ── Branche 1 : routes système, jamais préfixées par une locale ──────────
@@ -164,6 +198,9 @@ export default async function proxy(req: NextRequest) {
     pathname.startsWith("/messages/")
   ) {
     const res = await handleSystem(req);
+    // Point central du Cache-Control (ASVS V14.3.2) : no-store sur toute réponse d'API,
+    // hors ressources à cache voulu (voir lib/security/cache-policy.ts).
+    if (pathname.startsWith("/api/")) applyApiNoStore(res, pathname);
     // Déconnexion : le navigateur purge cache HTTP, IndexedDB et stockages de
     // l'origine, y compris quand la purge côté client n'a pas pu s'exécuter.
     if (pathname === "/api/auth/signout" && req.method === "POST") {
@@ -213,27 +250,27 @@ async function handleSystem(req: NextRequest): Promise<NextResponse> {
 
   // Healthchecks et ping réseau
   if (pathname === "/api/health" || pathname === "/api/ping") {
-    return NextResponse.next();
+    return addApiSecurityHeaders(NextResponse.next(), pathname);
   }
 
   // Webhook entrant des automatismes (Tally, etc.) : appelé par un tiers sans
   // session. Le handler authentifie lui-même par jeton (48 hex) et secret.
   // Motif volontairement strict : un seul segment de jeton, rien d'autre.
   if (isPublicAutomationHookPath(pathname)) {
-    return NextResponse.next();
+    return addApiSecurityHeaders(NextResponse.next(), pathname);
   }
 
   // Routes planifiées : appelées par un cron sans session. Le handler exige
   // CRON_SECRET (401 si absent ou incorrect).
   if (isPublicCronPath(pathname)) {
-    return NextResponse.next();
+    return addApiSecurityHeaders(NextResponse.next(), pathname);
   }
 
   // API v1 : l'authentification se fait via Bearer token dans la route handler
   if (pathname.startsWith("/api/v1/")) {
     const requestHeaders = new Headers(req.headers);
     requestHeaders.set("x-org-slug", resolveOrgSlug(req));
-    return NextResponse.next({ request: { headers: requestHeaders } });
+    return addApiSecurityHeaders(NextResponse.next({ request: { headers: requestHeaders } }), pathname);
   }
 
   // API publique : accès sans authentification (partage externe)
@@ -245,7 +282,7 @@ async function handleSystem(req: NextRequest): Promise<NextResponse> {
   if (pathname.startsWith("/api/caldav/") || pathname.startsWith("/.well-known/caldav")) {
     const requestHeaders = new Headers(req.headers);
     requestHeaders.set("x-org-slug", resolveOrgSlug(req));
-    return NextResponse.next({ request: { headers: requestHeaders } });
+    return addApiSecurityHeaders(NextResponse.next({ request: { headers: requestHeaders } }), pathname);
   }
 
   // Service worker, messages, autres well-known : passage direct
@@ -280,10 +317,12 @@ async function handleSystem(req: NextRequest): Promise<NextResponse> {
  * Familles EXCLUES, traitées par des branches antérieures de `handleSystem` :
  *  - `/api/auth/`, `/api/setup/`, `/api/public/` rendent ou alimentent des
  *    pages HTML et reçoivent la CSP à nonce ;
- *  - `/api/health`, `/api/ping` sont des sondes sans session ;
- *  - `/api/v1/` (jeton Bearer) et `/api/caldav/` servent des clients non
- *    navigateurs, où une politique de navigateur n'apporte rien et où un
- *    en-tête inattendu pourrait dérouter un agent CalDAV.
+ *  - `/api/presentations/runtime/` ci-dessous.
+ * Sondes (`/api/health`, `/api/ping`), crons, webhooks, `/api/v1/` et CalDAV
+ * reçoivent aussi cette politique (ASVS V3.4.3 / V3.4.6, item 21) : un client non
+ * navigateur l'ignore, et un navigateur ne peut pas encadrer ni interpréter leurs
+ * réponses. Aucune fonction d'intégration en iframe n'existe : seule exception,
+ * la lecture d'un média (`'self'`).
  *  - `/api/presentations/runtime/` sert un document HTML actif volontairement,
  *    et pose sa propre politique, plus stricte sur le réseau.
  *
@@ -331,7 +370,8 @@ async function handlePage(
   const authResult = await checkAuth(req, locale, pathnameWithoutLocale);
   if (authResult.status === 307 || authResult.status === 302) return authResult;
 
-  return await getHttpHooks().syncOrgCookie(req, await addCspHeaders(req, intlResponse));
+  // Page authentifiée : jamais conservée par le navigateur ni un cache partagé (ASVS V14.3.2).
+  return applyPageNoStore(await getHttpHooks().syncOrgCookie(req, await addCspHeaders(req, intlResponse)));
 }
 
 /**
@@ -344,13 +384,16 @@ async function checkAuth(
   locale: Locale,
   pathnameWithoutLocale?: string,
 ): Promise<NextResponse> {
-  const secureCookie = process.env.NODE_ENV === "production";
-  const cookieName = secureCookie
-    ? "__Secure-next-auth.session-token"
-    : "next-auth.session-token";
+  const cookieName = sessionCookieName();
   const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET, cookieName, salt: cookieName });
 
   if (!token) {
+    // API call (no page path): plain 401, a redirect to the HTML login page
+    // means nothing to a fetch client (ASVS V8.3.1, V13.2).
+    if (!pathnameWithoutLocale) {
+      logEdgeSecurityEvent("access_denied", req, { guard: "session", status: 401 });
+      return NextResponse.json({ error: "Authentification requise" }, { status: 401 });
+    }
     const loginUrl = new URL(`/${locale}/login`, req.url);
     loginUrl.searchParams.set("callbackUrl", req.nextUrl.pathname);
     return NextResponse.redirect(loginUrl);
@@ -364,6 +407,9 @@ async function checkAuth(
     effectivePath !== forceResetPath &&
     !isApiAuth
   ) {
+    if (!pathnameWithoutLocale) {
+      return NextResponse.json({ error: "password_reset_required" }, { status: 403 });
+    }
     return NextResponse.redirect(new URL(`/${locale}${forceResetPath}`, req.url));
   }
 
@@ -420,6 +466,8 @@ async function addCspHeaders(req: NextRequest, intlResponse?: NextResponse): Pro
 
   requestHeaders.set("Content-Security-Policy", csp);
   requestHeaders.set("x-org-slug", resolveOrgSlug(req));
+  // Chemin complet (locale incluse) pour le callbackUrl des gardes serveur de page.
+  requestHeaders.set("x-pathname", req.nextUrl.pathname + req.nextUrl.search);
 
   const response = NextResponse.next({
     request: { headers: requestHeaders },

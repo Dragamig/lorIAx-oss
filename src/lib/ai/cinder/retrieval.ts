@@ -1,6 +1,7 @@
 import { ilike, or, and, inArray, notInArray, sql, asc } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { documents } from "@/lib/db/schema";
+import { escapeLike } from "@/lib/databases/like-escape";
 import { searchSemantic, isEmbeddingConfiguredAsync } from "@/lib/ai/embeddings";
 import { rerankCandidates, fetchLimitForRerank } from "@/lib/ai/rerank";
 import { classificationsAbove, isClassificationAllowed, type ProviderLocality } from "@/lib/ai/classification-policy";
@@ -11,6 +12,7 @@ import { buildMediaChatContext } from "@/lib/media/ai/content-search";
 import { isModuleActive } from "@/lib/modules/enablement";
 import type { SessionUser } from "@/types";
 
+import logger from "@/lib/logger";
 /**
  * RAG documents : recherche sémantique si disponible, sinon repli ILIKE reclassé.
  * Aucun espace accessible ou requête trop courte : aucun contexte (fail-closed).
@@ -80,7 +82,7 @@ export async function buildDocumentContext(input: {
 
     // Fallback ILIKE si pas de résultats sémantiques
     if (!contextDocs) {
-      const pattern = `%${lastMessage.slice(0, 100)}%`;
+      const pattern = `%${escapeLike(lastMessage.slice(0, 100))}%`;
 
       // SEC-01 : filtrage par espace (org courante) + classification
       const conditions = [
@@ -156,15 +158,16 @@ export async function buildMediaContext(input: {
   query: string;
   user: SessionUser;
   orgId: string | null;
+  locality: ProviderLocality;
 }): Promise<string> {
-  const { query, user, orgId } = input;
+  const { query, user, orgId, locality } = input;
   if (query.length <= 3 || !orgId) return "";
   try {
     if (await isModuleActive("library", orgId)) {
-      return await buildMediaChatContext(user, orgId, query);
+      return await buildMediaChatContext(user, orgId, query, locality);
     }
   } catch (err) {
-    console.error("[Cinder] media context error:", err);
+    logger.error({ err }, "[Cinder] media context error:");
   }
   return "";
 }
@@ -219,7 +222,7 @@ export async function buildProductDocs(
       missingTools: verdict.missingTools,
     };
   } catch (err) {
-    console.error("[Cinder] searchKb error:", err);
+    logger.error({ err }, "[Cinder] searchKb error:");
     return NO_PRODUCT_DOCS;
   }
 }

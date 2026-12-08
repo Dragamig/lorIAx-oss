@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { UIMessage } from "ai";
+import { z } from "zod";
+import { parseJson } from "@/lib/api/parse-json";
 import { streamText, convertToModelMessages, stepCountIs } from "ai";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { isAnyAIProviderConfigured } from "@/lib/ai/provider-resolver";
@@ -7,7 +9,8 @@ import { getRequestOrgId } from "@/lib/org/get-request-org";
 import { checkQuota } from "@/lib/ai/quota-checker";
 import { logAIUsage } from "@/lib/ai/usage-logger";
 import { CHAT_MAX_STEPS } from "@/lib/ai/chat-tools/limits";
-import { getAccessibleSpaceIds, isGlobalAdmin } from "@/lib/auth/check-access";
+import { getAccessibleSpaceIds } from "@/lib/auth/check-access";
+import { isOrgAdministrator } from "@/lib/auth/org-admin";
 import { checkRateLimitAsync, RATE_LIMITS } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
 import { recordOnboardingEvent } from "@/lib/onboarding/progress";
@@ -21,6 +24,9 @@ import { buildCinderTools } from "./tools";
 import { buildCinderSystemPrompt } from "./prompt";
 import { resolveCinderModel } from "./model";
 import { prepareHistory, writeUserMessage, persistAssistantReply } from "./history/handle-history";
+
+/** Plafond du corps de requête du chat (50 messages de 20 000 caractères au plus, avec marge). */
+const CINDER_MAX_BODY_BYTES = 1_000_000;
 
 /**
  * Moteur unique de Cinder, appelé par la route chat. Mode sans état : aucune
@@ -50,7 +56,10 @@ export async function handleCinderRequest(request: NextRequest): Promise<Respons
     return NextResponse.json({ error: quotaCheck.reason || "Quota IA atteint" }, { status: 429 });
   }
 
-  const parsed = parseCinderBody(await request.json());
+  // V2.2.1 : corps plafonné (flux borné) avant toute validation.
+  const raw = await parseJson(request, z.unknown(), { maxBytes: CINDER_MAX_BODY_BYTES });
+  if (!raw.ok) return raw.response;
+  const parsed = parseCinderBody(raw.data);
   if (!parsed.ok) {
     return new Response(parsed.message, { status: parsed.status });
   }
@@ -60,17 +69,11 @@ export async function handleCinderRequest(request: NextRequest): Promise<Respons
   // Cloisonnement AZ-06 : la portée de sélection du fournisseur est celle de la requête.
   const orgId = await getRequestOrgId(user);
 
-  let history: Awaited<ReturnType<typeof prepareHistory>> = null;
-  let messages: UIMessage[];
-  if (body.mode === "history") {
-    if (!orgId) return NextResponse.json({ error: "Organisation requise" }, { status: 400 });
-    history = await prepareHistory({ orgId, userId: user.id }, body);
-    if (!history) return NextResponse.json({ error: "Introuvable" }, { status: 404 });
-    messages = history.modelInput;
-  } else {
-    messages = body.messages;
+  if (body.mode === "history" && !orgId) {
+    return NextResponse.json({ error: "Organisation requise" }, { status: 400 });
   }
-  const lastMessage = body.mode === "history" ? body.text : lastUserText(messages);
+
+  const lastMessage = body.mode === "history" ? body.text : lastUserText(body.messages);
 
   // Onboarding : badge « Première question à l'IA » dès qu'une vraie question part.
   if (lastMessage.trim().length > 0) {
@@ -78,7 +81,7 @@ export async function handleCinderRequest(request: NextRequest): Promise<Respons
   }
 
   // SEC-01 : espaces accessibles dans l'organisation courante (RAG et outils).
-  const admin = isGlobalAdmin(user);
+  const admin = await isOrgAdministrator(user, orgId);
   const spaceIds = await getAccessibleSpaceIds(user);
 
   // Réglage « Actions de l'assistant IA » de l'organisation.
@@ -93,8 +96,21 @@ export async function handleCinderRequest(request: NextRequest): Promise<Respons
   try {
     resolved = await resolveCinderModel({ toolsAllowed, orgId });
   } catch (err) {
-    console.error("[Cinder] resolveCinderModel error:", err);
+    logger.error({ err }, "[Cinder] resolveCinderModel error:");
     return new Response(`Erreur provider: ${err instanceof Error ? err.message : String(err)}`, { status: 503 });
+  }
+
+  // V14.2.3 (R6) : l'historique rejoué est filtré selon la nature du fournisseur
+  // réellement appelé, donc après la résolution du modèle.
+  let history: Awaited<ReturnType<typeof prepareHistory>> = null;
+  let messages: UIMessage[];
+  if (body.mode === "history") {
+    if (!orgId) return NextResponse.json({ error: "Organisation requise" }, { status: 400 });
+    history = await prepareHistory({ orgId, userId: user.id }, body, resolved.locality);
+    if (!history) return NextResponse.json({ error: "Introuvable" }, { status: 404 });
+    messages = history.modelInput;
+  } else {
+    messages = body.messages;
   }
 
   const ragParts: string[] = [];
@@ -106,7 +122,7 @@ export async function handleCinderRequest(request: NextRequest): Promise<Respons
     admin,
     locality: resolved.locality,
   });
-  const mediaDocs = await buildMediaContext({ query: lastMessage, user, orgId });
+  const mediaDocs = await buildMediaContext({ query: lastMessage, user, orgId, locality: resolved.locality });
   if (mediaDocs) ragParts.push(mediaDocs);
   // SEC-04 : contenu RAG encadré dans des balises <context>
   if (contextDocs) {
@@ -142,7 +158,7 @@ ${productDocs}
 
   // Identité et organisation fermées ici, jamais fournies par le modèle.
   const toolsCtx =
-    toolsAllowed && orgId ? { user, orgId, spaceIds, admin, req: request, conversationId: history?.conversationId }
+    toolsAllowed && orgId ? { user, orgId, spaceIds, admin, req: request, conversationId: history?.conversationId, locality: resolved.locality }
       : null;
   const tools = buildCinderTools({
     user: { id: user.id, email: user.email, name: user.name },
@@ -186,7 +202,7 @@ ${productDocs}
   try {
     modelMessages = await convertToModelMessages(messages);
   } catch (err) {
-    console.error("[Cinder] convertToModelMessages error:", err);
+    logger.error({ err }, "[Cinder] convertToModelMessages error:");
     return new Response(
       history ? "Requête invalide" : `Erreur conversion messages: ${err instanceof Error ? err.message : String(err)}`,
       { status: 400 },
@@ -246,7 +262,7 @@ ${productDocs}
       },
     });
   } catch (err) {
-    console.error("[Cinder] streamText error:", err);
+    logger.error({ err }, "[Cinder] streamText error:");
     return new Response(
       history ? "Erreur interne" : `Erreur streamText: ${err instanceof Error ? err.message : String(err)}`,
       { status: 500 },
@@ -267,6 +283,7 @@ ${productDocs}
         responseMessage,
         outcome,
         providerFailed,
+        locality: resolved.locality,
       }),
   });
 }

@@ -40,6 +40,14 @@ export function resolveGroupColumn<C extends KanbanColumnLike>(
   return groupableColumns(columns).find((c) => c.id === id) ?? null;
 }
 
+/** Colonne de la config si valide, sinon la 1re colonne select (vue sans clé ou clé périmée), sinon null. */
+export function pickGroupColumn<C extends KanbanColumnLike>(
+  columns: C[],
+  viewConfig: Record<string, unknown> | null | undefined,
+): C | null {
+  return resolveGroupColumn(columns, viewConfig) ?? groupableColumns(columns)[0] ?? null;
+}
+
 export function isMultiple(column: KanbanColumnLike): boolean {
   return !!column.config?.multiple;
 }
@@ -200,4 +208,18 @@ export function boardTotals(
 /** Vrai si une carte peut apparaître dans plusieurs voies (mention du menu Totaux). */
 export function isMultiValueGrouping(column: KanbanColumnLike): boolean {
   return isMultiple(column);
+}
+
+/**
+ * Config de la vue kanban à appliquer dans le bloc de base (sans vue active) :
+ * la première vue kanban partagée par position.
+ */
+export function pickKanbanViewConfig(
+  views: { type: string; scope?: string | null; position: number; config: unknown }[],
+): Record<string, unknown> | null {
+  const v = views
+    .filter((x) => x.type === "kanban" && (x.scope ?? "shared") === "shared")
+    .sort((a, b) => a.position - b.position)[0];
+  const cfg = v?.config;
+  return cfg && typeof cfg === "object" && !Array.isArray(cfg) ? (cfg as Record<string, unknown>) : null;
 }

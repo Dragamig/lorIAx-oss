@@ -1,3 +1,4 @@
+import { buildContentDisposition } from "@/lib/media/content-disposition";
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { db } from "@/lib/db";
@@ -49,7 +50,7 @@ export async function GET(req: NextRequest, { params }: Params) {
       status: 200,
       headers: {
         "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "Content-Disposition": `attachment; filename="${fileName.replace(/[^\x20-\x7e]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+        "Content-Disposition": buildContentDisposition(fileName, false),
         "Cache-Control": "no-store",
       },
     });

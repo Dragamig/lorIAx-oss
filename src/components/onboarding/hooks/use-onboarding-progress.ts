@@ -5,13 +5,14 @@
 
 import useSWR from "swr";
 import type { OnboardingProgressRow } from "@/lib/onboarding/types";
+import { backgroundFetchInit } from "@/lib/auth/background-request";
 
 interface ProgressResponse {
   progress: OnboardingProgressRow | null;
 }
 
 const fetcher = (url: string): Promise<ProgressResponse> =>
-  fetch(url).then((r) => r.json());
+  fetch(url, backgroundFetchInit).then((r) => r.json());
 
 export function useOnboardingProgress() {
   const { data, mutate, isLoading, error } = useSWR<ProgressResponse>(

@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/get-user";
-import { hasGlobalRole } from "@/lib/auth/rbac";
+import { hasGlobalRole, INSTANCE_ADMIN_ONLY_MESSAGE } from "@/lib/auth/rbac";
 import { db } from "@/lib/db";
 import { aiUsageLogs, aiUsageTypeEnum, aiLogStatusEnum } from "@/lib/db/schema-ai";
 import { users, aiProviders } from "@/lib/db/schema";
 import { eq, gte, lte, and, count, asc, desc, inArray } from "drizzle-orm";
 import type { AnyColumn } from "drizzle-orm";
 
+import logger from "@/lib/logger";
 type AiUsageType = (typeof aiUsageTypeEnum.enumValues)[number];
 type AiLogStatus = (typeof aiLogStatusEnum.enumValues)[number];
 
@@ -23,8 +24,8 @@ const SORTABLE_COLUMNS: Record<string, AnyColumn> = {
 
 export async function GET(request: NextRequest) {
   const user = await getSessionUser();
-  if (!user || !hasGlobalRole(user.globalRole, "admin")) {
-    return NextResponse.json({ error: "Non autorisé" }, { status: 403 });
+  if (!user || !hasGlobalRole(user.globalRole, "super_admin")) {
+    return NextResponse.json({ error: INSTANCE_ADMIN_ONLY_MESSAGE }, { status: 403 });
   }
 
   const { searchParams } = new URL(request.url);
@@ -139,7 +140,7 @@ export async function GET(request: NextRequest) {
       totalPages: Math.ceil(total / limit),
     });
   } catch (error) {
-    console.error("Logs API error:", error);
+    logger.error({ err: error }, "Logs API error:");
     return NextResponse.json(
       { error: "Erreur lors de la récupération des logs" },
       { status: 500 }

@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { aiToolCalls, type AiToolCallStatus } from "@/lib/db/schema-ai-proposals";
 import { ToolAccessError, type ChatToolContext } from "./context";
 
+import logger from "@/lib/logger";
 const REDACTED = "[redacted]";
 const ID_KEYS = new Set(["databaseId", "rowIds", "keyColumnIds", "columns"]);
 const NORMALIZATION_KEYS = ["caseInsensitive", "trim", "collapseSpaces"] as const;
@@ -81,7 +82,7 @@ export function withToolLog<TArgs, TResult>(
         result = { error: GENERIC_ACCESS_ERROR };
       } else {
         status = "error";
-        console.error(`[chat-tools] ${tool} a échoué`, e instanceof Error ? e.name : "unknown");
+        logger.error({ tool, errName: e instanceof Error ? e.name : "unknown" }, "[chat-tools] outil en échec");
         result = { error: GENERIC_TOOL_ERROR };
       }
     }
@@ -99,7 +100,7 @@ export function withToolLog<TArgs, TResult>(
         proposalId: proposalIdOf(result),
       });
     } catch {
-      console.warn(`[chat-tools] journal ai_tool_calls indisponible pour ${tool}`);
+      logger.warn({ tool }, "[chat-tools] journal ai_tool_calls indisponible");
     }
     return result as TResult;
   };

@@ -41,7 +41,7 @@ import { POST } from "./route";
 const req = (file?: File) => {
   const fd = new FormData();
   if (file) fd.set("file", file);
-  return new NextRequest("http://x/api/mail/attachments", { method: "POST", body: fd });
+  return new NextRequest("http://x/api/mail/attachments", { method: "POST", body: fd, headers: { "content-length": "1000" } });
 };
 const pdf = () => new File([new Uint8Array([1, 2, 3])], "a.pdf", { type: "application/pdf" });
 

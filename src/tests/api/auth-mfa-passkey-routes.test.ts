@@ -28,6 +28,9 @@ const svc = vi.hoisted(() => ({
   completePasskeyEnrollment: vi.fn(async (): Promise<unknown> => ({ ok: true, backupCodes: ["aaaa-bbbb"] })),
 }));
 vi.mock("@/lib/auth/mfa/service", () => svc);
+vi.mock("@/lib/auth/mfa/enroll-proof", () => ({
+  issueEnrollmentProof: vi.fn(async () => ({ required: false, sent: false })),
+}));
 
 const store = vi.hoisted(() => ({ revokeOtherUserAuthSessions: vi.fn(async () => undefined) }));
 vi.mock("@/lib/auth/session-store", () => store);
@@ -83,7 +86,7 @@ describe("enrôlement : vérification", () => {
   it("active la clé, nomme le facteur et livre les codes de secours", async () => {
     const res = await regVerify(json({ response: { id: "x" }, name: "Ma clé" }));
     expect(res.status).toBe(200);
-    expect(svc.completePasskeyEnrollment).toHaveBeenCalledWith("u1", { id: "x" }, "Ma clé");
+    expect(svc.completePasskeyEnrollment).toHaveBeenCalledWith("u1", { id: "x" }, "Ma clé", undefined);
     expect((await res.json()).backupCodes).toEqual(["aaaa-bbbb"]);
     expect(authMod.clearAuthUserStateCache).toHaveBeenCalledWith("u1");
   });

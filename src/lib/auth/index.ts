@@ -1,13 +1,16 @@
 import NextAuth from "next-auth";
+import { sessionCookieName, sessionCookieOptions } from "./cookies";
 import Credentials from "next-auth/providers/credentials";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { organizations, organizationMembers } from "@/lib/db/schema-org";
-import { eq } from "drizzle-orm";
-import bcrypt from "bcryptjs";
+import { and, eq } from "drizzle-orm";
+import { checkAccountUsable, loadAccountState } from "@/lib/auth/account-state";
+import { hashPassword, needsRehash, verifyDummyPassword, verifyPassword } from "@/lib/auth/password-hash";
 import type { SessionUser } from "@/types";
 import logger from "@/lib/logger";
 import { auditSecurity } from "@/lib/audit/security-events";
+import { logFingerprint } from "@/lib/log/fingerprint";
 import { INCLUDED_MODULE_IDS } from "@/lib/modules/registry.generated";
 import {
   EmailNotVerifiedError,
@@ -190,7 +193,7 @@ export async function authorizeCredentials(
   // Étape 0 : quota. Avant la base, avant bcrypt.
   if (await isLoginQuotaExceeded(email, request)) {
     logger.warn(
-      { emailBucket: authIdentityBucket(email) },
+      { emailBucket: logFingerprint(email) },
       "[auth] Tentative de connexion refusée : quota dépassé"
     );
     auditSecurity("login_rate_limited", { result: "denied", email, request });
@@ -202,6 +205,17 @@ export async function authorizeCredentials(
   // Correct local password but unverified email: neither a password failure
   // nor a success, so no quota is consumed or reset.
   if (user && "unverified" in user) throw new EmailNotVerifiedError();
+
+  // État de compte (V7.4.5, V6.3.4) : mêmes contrôles pour toutes les voies (local, LDAP), après
+  // la preuve du mot de passe. Refus identique à un mot de passe faux.
+  if (user) {
+    const reason = checkAccountUsable((await loadAccountState(user.id)) ?? {}, { via: "credentials" });
+    if (reason === "unverified") throw new EmailNotVerifiedError();
+    if (reason) {
+      auditSecurity("login_failed", { userId: user.id, result: "denied", email, request, details: { reason } });
+      return null;
+    }
+  }
 
   if (user) {
     // Second facteur (V6.3.3) : sans code, aucun jeton n'est émis.
@@ -218,7 +232,7 @@ export async function authorizeCredentials(
       // parallèle ne peut pas passer entre la consultation et l'écriture.
       // Un succès rembourse (resetQuota plus bas).
       if (await isQuotaExceeded(quotaKey, MFA_TIERS)) {
-        logger.warn({ emailBucket: authIdentityBucket(email) }, "[auth] Second facteur verrouillé");
+        logger.warn({ emailBucket: logFingerprint(email) }, "[auth] Second facteur verrouillé");
         auditSecurity("mfa_locked", { userId: user.id, result: "denied", email, request });
         throw new MfaLockedError();
       }
@@ -287,8 +301,21 @@ async function verifyCredentials(email: string, password: string) {
     .limit(1);
 
   if (user?.passwordHash) {
-    const isValid = await bcrypt.compare(password, user.passwordHash);
+    const isValid = await verifyPassword(password, user.passwordHash);
     if (isValid) {
+      // Ré-hachage au format et au coût courants (best effort, sans bloquer la connexion).
+      if (needsRehash(user.passwordHash)) {
+        try {
+          await db
+            .update(users)
+            .set({ passwordHash: await hashPassword(password) })
+            // Compare-and-swap : sans effet si le haché a changé entre-temps
+            // (changement de mot de passe concurrent, relecture I4).
+            .where(and(eq(users.id, user.id), eq(users.passwordHash, user.passwordHash)));
+        } catch {
+          // La connexion réussit, le ré-hachage sera retenté à la suivante.
+        }
+      }
       // Strict null check: undefined (legacy rows, mocks) counts as verified.
       if (user.emailVerifiedAt === null) return { unverified: true as const };
       return {
@@ -298,6 +325,9 @@ async function verifyCredentials(email: string, password: string) {
         image: user.avatarUrl,
       };
     }
+  } else {
+    // Compte inconnu ou sans mot de passe local : même coût qu'un compte réel (L2-5).
+    await verifyDummyPassword(password);
   }
 
   // Step 2: si l'auth locale échoue, tenter LDAP — module optionnel,
@@ -348,6 +378,8 @@ interface AuthUserState {
   capabilities: (typeof users.$inferSelect)["capabilities"];
   avatarUrl: string | null;
   mustResetPassword: boolean;
+  /** Compte suspendu (V7.4.5) : plus aucune session. */
+  suspended: boolean;
   /** Admin ou super_admin sans facteur MFA vérifié : enrôlement obligatoire. */
   mfaEnrollRequired: boolean;
   /** Horodatage d'invalidation en SECONDES, arrondi à l'INFÉRIEUR, pour être
@@ -422,6 +454,16 @@ async function computeMfaEnrollRequired(userId: string, globalRole: string | nul
   return mfaEnrollmentRequired(globalRole, await hasVerifiedFactor(userId));
 }
 
+/** Vrai si le compte porte un `suspended_at`. Lecture directe, jamais mémoïsée. */
+export async function isUserSuspended(userId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ suspendedAt: users.suspendedAt })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  return !!row?.suspendedAt;
+}
+
 export async function readAuthUserState(userId: string): Promise<AuthUserState | null> {
   const ttl = userStateCacheTtlMs();
   const now = Date.now();
@@ -438,6 +480,8 @@ export async function readAuthUserState(userId: string): Promise<AuthUserState |
       avatarUrl: users.avatarUrl,
       mustResetPassword: users.mustResetPassword,
       tokenInvalidatedAt: users.tokenInvalidatedAt,
+      suspendedAt: users.suspendedAt,
+      emailVerifiedAt: users.emailVerifiedAt,
     })
     .from(users)
     .where(eq(users.id, userId))
@@ -449,6 +493,8 @@ export async function readAuthUserState(userId: string): Promise<AuthUserState |
         capabilities: dbUser.capabilities ?? [],
         avatarUrl: dbUser.avatarUrl ?? null,
         mustResetPassword: dbUser.mustResetPassword ?? false,
+        // Suspendu ou non vérifié (V6.3.4) : plus aucune session.
+        suspended: checkAccountUsable(dbUser, { via: "session_refresh" }) !== null,
         mfaEnrollRequired: await computeMfaEnrollRequired(userId, dbUser.globalRole),
         tokenInvalidatedAt: toEpochSeconds(dbUser.tokenInvalidatedAt),
         tokenInvalidatedAtMs: toEpochMs(dbUser.tokenInvalidatedAt),
@@ -510,6 +556,9 @@ export async function jwtCallback({
       .where(eq(users.id, user.id!))
       .limit(1);
 
+    // Compte suspendu ou non vérifié : aucun jeton émis (défense en profondeur après authorize).
+    if (dbUser && checkAccountUsable(dbUser, { via: "session_refresh" })) return null;
+
     if (dbUser) {
       token.id = dbUser.id;
       token.globalRole = dbUser.globalRole;
@@ -557,7 +606,7 @@ export async function jwtCallback({
   if (typeof token.id === "string") {
     const state = await readAuthUserState(token.id);
     // Utilisateur supprimé entre-temps : plus de session.
-    if (!state) return null;
+    if (!state || state.suspended) return null;
 
     token.globalRole = state.globalRole;
     token.capabilities = state.capabilities;
@@ -593,16 +642,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   },
   cookies: {
     sessionToken: {
-      name: process.env.NODE_ENV === "production"
-        ? "__Secure-next-auth.session-token"
-        : "next-auth.session-token",
-      options: {
-        httpOnly: true,
-        sameSite: "lax",
-        path: "/",
-        secure: process.env.NODE_ENV === "production",
-        domain: process.env.NEXTAUTH_COOKIE_DOMAIN ?? undefined,
-      },
+      name: sessionCookieName(),
+      options: sessionCookieOptions(),
     },
   },
   providers: [

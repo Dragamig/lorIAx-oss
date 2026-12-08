@@ -81,7 +81,15 @@ export async function POST(request: NextRequest) {
       createdBy: user.id,
       organizationId: orgId,
     })
-    .returning();
+    .returning({
+      id: teams.id,
+      name: teams.name,
+      description: teams.description,
+      createdBy: teams.createdBy,
+      createdAt: teams.createdAt,
+      updatedAt: teams.updatedAt,
+      organizationId: teams.organizationId,
+    });
 
   // Ajouter le créateur comme admin de l'équipe
   await db.insert(teamMembers).values({
@@ -107,7 +115,7 @@ export async function POST(request: NextRequest) {
         gitRepoPath,
         organizationId: orgId,
       })
-      .returning();
+      .returning({ id: spaces.id, slug: spaces.slug });
 
     await initRepository(gitRepoPath);
 

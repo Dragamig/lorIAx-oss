@@ -1,4 +1,5 @@
 // src/app/api/setup/skip/route.ts
+import { cookieSecure } from "@/lib/auth/cookies";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { systemSettings, users } from "@/lib/db/schema";
@@ -44,7 +45,7 @@ export async function POST(request: NextRequest) {
     path: "/",
     maxAge: 86400, // 24h
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: cookieSecure(),
     sameSite: "lax",
   });
   return response;

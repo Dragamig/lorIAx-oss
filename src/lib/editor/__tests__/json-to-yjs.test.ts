@@ -60,6 +60,18 @@ describe("contentJsonToYjsState", () => {
     expect(list?.content?.[0].attrs?.status).toBe("done");
   });
 
+  it("un databaseBlock validé ressort avec son databaseId", () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    const valid = validateContentJson({
+      type: "doc",
+      content: [p("a"), { type: "databaseBlock", attrs: { databaseId: id, viewMode: "kanban", databaseName: "Candidatures" } }],
+    });
+    const back = yDocToProsemirrorJSON(roundTrip(valid), "default") as { content: Array<{ type: string; attrs?: Record<string, unknown> }> };
+    expect(back.content[1].type).toBe("databaseBlock");
+    expect(back.content[1].attrs?.databaseId).toBe(id);
+    expect(back.content[1].attrs?.viewMode).toBe("kanban");
+  });
+
   it("le fragment s'appelle default", () => {
     const ydoc = roundTrip(validateContentJson(DOC));
     expect(ydoc.getXmlFragment("default").length).toBeGreaterThan(0);

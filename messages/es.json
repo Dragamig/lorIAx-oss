@@ -44,7 +44,7 @@
       "emailLabel": "Email",
       "emailPlaceholder": "tu@organizacion.com",
       "passwordLabel": "Contraseña",
-      "passwordPlaceholder": "Mínimo 8 caracteres",
+      "passwordPlaceholder": "Mínimo 12 caracteres",
       "submit": "Crear mi cuenta",
       "submitting": "Creando…",
       "alreadyAccount": "¿Ya tienes cuenta?",
@@ -86,7 +86,7 @@
       "requestNew": "Solicitar un nuevo enlace",
       "errors": {
         "passwordMismatch": "Las contraseñas no coinciden",
-        "passwordTooShort": "La contraseña debe tener al menos 8 caracteres",
+        "passwordTooShort": "La contraseña debe tener al menos 12 caracteres",
         "default": "Error al restablecer la contraseña",
         "networkError": "Error de red"
       }
@@ -100,7 +100,7 @@
       "submit": "Guardar",
       "submitting": "Guardando…",
       "errors": {
-        "passwordTooShort": "La contraseña debe tener al menos 8 caracteres",
+        "passwordTooShort": "La contraseña debe tener al menos 12 caracteres",
         "passwordMismatch": "Las contraseñas no coinciden",
         "default": "Se ha producido un error"
       }
@@ -197,6 +197,10 @@
       "nextTip": "Pasar a la verificación del código",
       "verifyTitle": "Verificación",
       "verifySubtitle": "Introduzca el código de 6 dígitos que muestra la aplicación.",
+      "emailCodeLabel": "Código recibido por correo o de un administrador",
+      "emailCodeHelp": "Se acaba de enviar un código de 6 dígitos al correo de su cuenta. Es obligatorio para activar su primer factor. Sin correo, un administrador puede entregarle uno (válido 24 h).",
+      "emailCodeWrong": "Código de correo incorrecto o caducado. Reinicie el alta para recibir un nuevo código.",
+      "emailCodeNotSent": "No se pudo enviar el código por correo. Solicite un código de alta a un administrador.",
       "wrongCode": "Código incorrecto. Compruebe la hora de su dispositivo e inténtelo de nuevo.",
       "backToQr": "Volver al código QR",
       "activated": "Aplicación de autenticación activada.",
@@ -250,6 +254,21 @@
       "reauthRequired": "Su inicio de sesión es demasiado antiguo para confirmar esta acción.",
       "reauthLogin": "Volver a iniciar sesión",
       "reauthLoginTip": "Cerrar sesión y volver a iniciarla para confirmar esta acción"
+    },
+    "sessionsProfile": {
+      "title": "Dispositivos conectados",
+      "loading": "Cargando sesiones…",
+      "loadError": "No se pudieron cargar las sesiones.",
+      "retry": "Reintentar",
+      "retryTip": "Recargar la lista de sesiones",
+      "empty": "Ninguna sesión activa.",
+      "current": "Este dispositivo",
+      "lastSeen": "Última actividad: {date}",
+      "unknownDevice": "Dispositivo desconocido",
+      "revokeTip": "Cerrar sesión en este dispositivo",
+      "revokeCurrentTip": "Cerrar sesión en este dispositivo (se cerrará su sesión)",
+      "revoked": "Sesión revocada",
+      "revokeError": "No se pudo revocar la sesión, inténtelo de nuevo."
     },
     "mfaProfile": {
       "title": "Seguridad",
@@ -1311,6 +1330,8 @@
       "linkCopied": "Enlace copiado al portapapeles",
       "saved": "Documento guardado",
       "savePending": "Guardado pendiente — se sincronizará automáticamente",
+      "readOnlyDowngraded": "Se han retirado sus permisos de edición: el documento pasa a solo lectura.",
+      "accessLost": "Ya no tiene acceso a este documento.",
       "saveError": "Error al guardar el documento",
       "iconChangeError": "Error al cambiar el icono",
       "classificationUpdated": "Clasificación actualizada",
@@ -2147,6 +2168,7 @@
         "quota": "Cuota alcanzada",
         "forbidden": "Acceso denegado a este espacio",
         "server": "Error del servidor",
+        "rate_limited": "Demasiadas solicitudes, inténtelo de nuevo en un momento",
         "interrupted": "Subida interrumpida. Reanúdela cuando vuelva la conexión."
       },
       "browse": "Explorar",
@@ -3273,6 +3295,8 @@
     "scopeWebhooks": "Webhooks",
     "scopeMediaRead": "Mediateca (lectura)",
     "scopeMediaWrite": "Mediateca (escritura)",
+    "scopeDatabasesRead": "Bases de datos (lectura)",
+    "scopeDatabasesWrite": "Bases de datos (escritura)",
     "scopeCalendarsRead": "Calendario (lectura)",
     "scopeCalendarsWrite": "Calendario (escritura)",
     "revokeConfirmTitle": "¿Revocar la clave «{name}»?",

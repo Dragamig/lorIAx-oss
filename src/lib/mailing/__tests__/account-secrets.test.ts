@@ -4,6 +4,7 @@ process.env.ENCRYPTION_KEY = Buffer.alloc(32, 1).toString("base64");
 
 import { MASKED_SECRET } from "@/lib/settings/secrets";
 import { encrypt } from "@/lib/crypto";
+import { secretContext } from "@/lib/crypto-format";
 import {
   toClientAccount,
   resolvePasswordForWrite,
@@ -40,7 +41,7 @@ function makeRow(passwordEnc: string | null): MailAccountRow {
 describe("account-secrets", () => {
   let enc: string;
   beforeAll(() => {
-    enc = encrypt("s3cret");
+    enc = encrypt("s3cret", secretContext("mail_accounts", "password_enc", "00000000-0000-0000-0000-000000000001"));
   });
 
   it("toClientAccount never exposes passwordEnc", () => {
@@ -58,18 +59,18 @@ describe("account-secrets", () => {
   });
 
   it("resolvePasswordForWrite keeps existing on MASKED_SECRET", () => {
-    expect(resolvePasswordForWrite(MASKED_SECRET, enc)).toBe(enc);
+    expect(resolvePasswordForWrite(MASKED_SECRET, enc, "00000000-0000-0000-0000-000000000001")).toBe(enc);
   });
 
   it("resolvePasswordForWrite keeps existing on empty string, null and whitespace", () => {
-    expect(resolvePasswordForWrite("", enc)).toBe(enc);
-    expect(resolvePasswordForWrite(null, enc)).toBe(enc);
-    expect(resolvePasswordForWrite(undefined, enc)).toBe(enc);
-    expect(resolvePasswordForWrite("   ", enc)).toBe(enc);
+    expect(resolvePasswordForWrite("", enc, "00000000-0000-0000-0000-000000000001")).toBe(enc);
+    expect(resolvePasswordForWrite(null, enc, "00000000-0000-0000-0000-000000000001")).toBe(enc);
+    expect(resolvePasswordForWrite(undefined, enc, "00000000-0000-0000-0000-000000000001")).toBe(enc);
+    expect(resolvePasswordForWrite("   ", enc, "00000000-0000-0000-0000-000000000001")).toBe(enc);
   });
 
   it("resolvePasswordForWrite encrypts a new clear value (decrypt round-trips)", () => {
-    const out = resolvePasswordForWrite("nouveau", enc);
+    const out = resolvePasswordForWrite("nouveau", enc, "00000000-0000-0000-0000-000000000001");
     expect(out).not.toBeNull();
     expect(out).not.toBe(enc);
     expect(out).not.toContain("nouveau");
@@ -77,8 +78,8 @@ describe("account-secrets", () => {
   });
 
   it("resolvePasswordForWrite returns null when no existing and no incoming", () => {
-    expect(resolvePasswordForWrite(undefined, null)).toBeNull();
-    expect(resolvePasswordForWrite("", null)).toBeNull();
-    expect(resolvePasswordForWrite(MASKED_SECRET, null)).toBeNull();
+    expect(resolvePasswordForWrite(undefined, null, "x")).toBeNull();
+    expect(resolvePasswordForWrite("", null, "x")).toBeNull();
+    expect(resolvePasswordForWrite(MASKED_SECRET, null, "x")).toBeNull();
   });
 });

@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import { userDatabases } from "@/lib/db/schema";
 import { requireOrgScoped, OrgScopeError } from "@/lib/auth/require-org-scoped";
 import type { PermissionLevel, SessionUser } from "@/types";
+import { isDatabaseAllowedForLocality } from "@/lib/ai/classification-sources";
+import type { ProviderLocality } from "@/lib/ai/classification-policy";
 
 /**
  * Contexte d'un outil du chat. Construit côté serveur depuis la session :
@@ -20,6 +22,12 @@ export type ChatToolContext = {
   req?: NextRequest;
   /** Conversation d'historique Cinder en cours (liée aux propositions créées). */
   conversationId?: string;
+  /**
+   * Nature du fournisseur qui reçoit les résultats des outils (V14.2.3, R6) :
+   * une base dont l'espace dépasse le plafond de ce fournisseur n'est ni
+   * listée, ni décrite, ni lue, ni proposée à la modification.
+   */
+  locality: ProviderLocality;
 };
 
 const GENERIC_MESSAGE = "Base introuvable ou accès refusé";
@@ -72,6 +80,12 @@ export async function requireDatabaseAccess(
     )
     .limit(1);
   if (!active) throw new ToolAccessError("not_found");
+
+  // V14.2.3 : la classification de l'espace plafonne ce que le fournisseur reçoit.
+  // Refus muet et identique à une base inconnue.
+  if (!(await isDatabaseAllowedForLocality(databaseId, ctx.locality === "local" ? "local" : "cloud"))) {
+    throw new ToolAccessError("not_found");
+  }
 
   if (RANK[scoped.permission] < RANK[minPermission]) {
     throw new ToolAccessError("forbidden");

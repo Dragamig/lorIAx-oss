@@ -44,7 +44,7 @@
       "emailLabel": "Chomlec'h postel",
       "emailPlaceholder": "den@strollad.bzh",
       "passwordLabel": "Ger-tremen",
-      "passwordPlaceholder": "8 arouezenn da vihanañ",
+      "passwordPlaceholder": "12 arouezenn da vihanañ",
       "submit": "Krouiñ ma c'hont",
       "submitting": "Krouiñ…",
       "alreadyAccount": "Ur gont hoc'h eus endeo ?",
@@ -86,7 +86,7 @@
       "requestNew": "Ober ur goulenn nevez",
       "errors": {
         "passwordMismatch": "N'int ket par ar gerioù-tremen",
-        "passwordTooShort": "Ret eo d'ar ger-tremen bezañ 8 arouezenn da vihanañ",
+        "passwordTooShort": "Ret eo d'ar ger-tremen bezañ 12 arouezenn da vihanañ",
         "default": "Fazi e-pad adderaouekaat ar ger-tremen",
         "networkError": "Fazi rouedad"
       }
@@ -100,7 +100,7 @@
       "submit": "Enrollañ",
       "submitting": "Enrollañ…",
       "errors": {
-        "passwordTooShort": "Ret eo d'ar ger-tremen bezañ 8 arouezenn da vihanañ",
+        "passwordTooShort": "Ret eo d'ar ger-tremen bezañ 12 arouezenn da vihanañ",
         "passwordMismatch": "N'int ket par ar gerioù-tremen",
         "default": "C'hoarvezet ez eus bet ur fazi"
       }
@@ -197,6 +197,10 @@
       "nextTip": "Mont d'ar gwiriadur kod",
       "verifyTitle": "Gwiriadur",
       "verifySubtitle": "Enankit ar c'hod a 6 sifr diskouezet gant ar poellad.",
+      "emailCodeLabel": "Kod resevet dre bostel pe digant ur merour",
+      "emailCodeHelp": "Ur c'hod a 6 sifr a zo bet kaset da chomlec'h postel ho kont. Rekis eo evit gweredekaat ho metodenn gentañ. Hep postel, e c'hall ur merour reiñ unan deoc'h (mat e-pad 24 eur).",
+      "emailCodeWrong": "Kod postel direizh pe tremenet. Adkrogit gant an enskrivadur evit resev ur c'hod nevez.",
+      "emailCodeNotSent": "N'eo ket bet posupl kas ar c'hod postel. Goulennit ur c'hod enskrivañ digant ur merour.",
       "wrongCode": "Kod fall. Gwiriit eur ho trevnad hag klaskit en-dro.",
       "backToQr": "Distreiñ d'ar c'hod QR",
       "activated": "Poellad gwiriañ gweredekaet.",
@@ -250,6 +254,21 @@
       "reauthRequired": "Re gozh eo ho kevreadenn evit kadarnaat an obererezh-mañ.",
       "reauthLogin": "Kevreañ en-dro",
       "reauthLoginTip": "Digevreañ ha kevreañ en-dro evit kadarnaat an obererezh-mañ"
+    },
+    "sessionsProfile": {
+      "title": "Trevnadoù kevreet",
+      "loading": "Karget e vez ar choazadoù…",
+      "loadError": "Dibosupl eo kargañ ar choazadoù.",
+      "retry": "Klask en-dro",
+      "retryTip": "Adkargañ roll ar choazadoù",
+      "empty": "Choazad bev ebet.",
+      "current": "An trevnad-mañ",
+      "lastSeen": "Obererezh diwezhañ: {date}",
+      "unknownDevice": "Trevnad dianav",
+      "revokeTip": "Digevreañ an trevnad-mañ",
+      "revokeCurrentTip": "Digevreañ an trevnad-mañ (digevreet viot)",
+      "revoked": "Choazad nullet",
+      "revokeError": "Dibosupl nullañ ar choazad, klaskit en-dro."
     },
     "mfaProfile": {
       "title": "Surentez",
@@ -1311,6 +1330,8 @@
       "linkCopied": "Liamm eilet er gof-klipenn",
       "saved": "Teuliad enrollet",
       "savePending": "Enrollañ o c''hortoz — synchronized eo dre ziouer",
+      "readOnlyDowngraded": "Dilamet eo bet ho gwirioù skrivañ: lenn hepken eo ar restr bremañ.",
+      "accessLost": "N'hoc'h eus ket muioc'h tizhout d'ar restr-mañ.",
       "saveError": "Fazi e-pad enrollañ",
       "iconChangeError": "Fazi e-pad kemmañ an arlun",
       "classificationUpdated": "Klassifikadur hizivaet",
@@ -2147,6 +2168,7 @@
         "quota": "Tizhet eo ar c'hwota",
         "forbidden": "Moned nac'het d'an egor-mañ",
         "server": "Fazi ar servijer",
+        "rate_limited": "Re a goulennoù, klaskit en-dro a-benn nebeut",
         "interrupted": "Ezkargañ troc'het. Kendalc'hit pa vo distro ar chadenn."
       },
       "browse": "Furchal",
@@ -3273,6 +3295,8 @@
     "scopeWebhooks": "Webhooks",
     "scopeMediaRead": "Mediaoueg (lenn)",
     "scopeMediaWrite": "Mediaoueg (skrivañ)",
+    "scopeDatabasesRead": "Diazezoù roadennoù (lenn)",
+    "scopeDatabasesWrite": "Diazezoù roadennoù (skrivañ)",
     "scopeCalendarsRead": "Deiziadur (lenn)",
     "scopeCalendarsWrite": "Deiziadur (skrivañ)",
     "revokeConfirmTitle": "Nullañ an alc'hwez « {name} » ?",

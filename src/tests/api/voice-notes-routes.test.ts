@@ -355,20 +355,29 @@ describe("correction et validation du transcript", () => {
   });
 });
 
+async function multipartRequest(url: string, form: FormData) {
+  // Un navigateur envoie toujours Content-Length ; on le reproduit.
+  const encoded = new Response(form);
+  const contentType = encoded.headers.get("content-type") ?? "";
+  const body = await encoded.arrayBuffer();
+  return new NextRequest(url, {
+    method: "POST",
+    body,
+    headers: { "content-type": contentType, "content-length": String(body.byteLength) },
+  }) as never;
+}
+
 describe("envoi de l'audio", () => {
   const audioRequest = (type: string, bytes = 2048) => {
     const form = new FormData();
     form.append("audio", new Blob([new Uint8Array(bytes)], { type }), "note.mp3");
-    return new NextRequest(`http://localhost/api/voice-notes/${NOTE_ID}/audio`, {
-      method: "POST",
-      body: form,
-    }) as never;
+    return multipartRequest(`http://localhost/api/voice-notes/${NOTE_ID}/audio`, form);
   };
 
   it("refuse un fichier hors format malgré une extension audio", async () => {
     queueAccess(noteRow({ status: "recording", transcript: null }));
     const { POST } = await import("@/app/api/voice-notes/[id]/audio/route");
-    const res = await POST(audioRequest("text/plain"), ctx);
+    const res = await POST(await audioRequest("text/plain"), ctx);
     expect(res.status).toBe(415);
     expect(mockStartTranscription).not.toHaveBeenCalled();
   });
@@ -376,7 +385,7 @@ describe("envoi de l'audio", () => {
   it("refuse un fichier vide", async () => {
     queueAccess(noteRow({ status: "recording", transcript: null }));
     const { POST } = await import("@/app/api/voice-notes/[id]/audio/route");
-    const res = await POST(audioRequest("audio/webm", 0), ctx);
+    const res = await POST(await audioRequest("audio/webm", 0), ctx);
     expect(res.status).toBe(400);
     expect(mockStartTranscription).not.toHaveBeenCalled();
   });
@@ -384,7 +393,7 @@ describe("envoi de l'audio", () => {
   it("refuse un audio sur une note validée", async () => {
     queueAccess(noteRow({ status: "validated", audioPath: null }));
     const { POST } = await import("@/app/api/voice-notes/[id]/audio/route");
-    const res = await POST(audioRequest("audio/webm"), ctx);
+    const res = await POST(await audioRequest("audio/webm"), ctx);
     expect(res.status).toBe(409);
     expect(mockStartTranscription).not.toHaveBeenCalled();
   });
@@ -393,7 +402,7 @@ describe("envoi de l'audio", () => {
     queueAccess(noteRow({ status: "recording", transcript: null }), 2);
     state.returningRows = [noteRow({ status: "transcribing" })];
     const { POST } = await import("@/app/api/voice-notes/[id]/audio/route");
-    const res = await POST(audioRequest("audio/webm;codecs=opus"), ctx);
+    const res = await POST(await audioRequest("audio/webm;codecs=opus"), ctx);
     expect(res.status).toBe(202);
     expect(mockStartTranscription).toHaveBeenCalledWith(NOTE_ID, "recording");
   });
@@ -462,10 +471,10 @@ describe("transcription abandonnée", () => {
       new Blob([new Uint8Array(2048)], { type: "audio/webm" }),
       "note.webm"
     );
-    const request = new NextRequest(
+    const request = await multipartRequest(
       `http://localhost/api/voice-notes/${NOTE_ID}/audio`,
-      { method: "POST", body: form }
-    ) as never;
+      form
+    );
     const { POST } = await import("@/app/api/voice-notes/[id]/audio/route");
     const res = await POST(request, ctx);
     expect(res.status).toBe(202);

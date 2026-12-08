@@ -44,7 +44,7 @@
       "emailLabel": "E-Mail",
       "emailPlaceholder": "sie@organisation.de",
       "passwordLabel": "Passwort",
-      "passwordPlaceholder": "Mindestens 8 Zeichen",
+      "passwordPlaceholder": "Mindestens 12 Zeichen",
       "submit": "Konto erstellen",
       "submitting": "Erstellen…",
       "alreadyAccount": "Bereits ein Konto?",
@@ -86,7 +86,7 @@
       "requestNew": "Neue Anfrage stellen",
       "errors": {
         "passwordMismatch": "Die Passwörter stimmen nicht überein",
-        "passwordTooShort": "Das Passwort muss mindestens 8 Zeichen haben",
+        "passwordTooShort": "Das Passwort muss mindestens 12 Zeichen haben",
         "default": "Fehler beim Zurücksetzen des Passworts",
         "networkError": "Netzwerkfehler"
       }
@@ -100,7 +100,7 @@
       "submit": "Speichern",
       "submitting": "Speichern…",
       "errors": {
-        "passwordTooShort": "Das Passwort muss mindestens 8 Zeichen enthalten",
+        "passwordTooShort": "Das Passwort muss mindestens 12 Zeichen enthalten",
         "passwordMismatch": "Die Passwörter stimmen nicht überein",
         "default": "Ein Fehler ist aufgetreten"
       }
@@ -197,6 +197,10 @@
       "nextTip": "Weiter zur Codeprüfung",
       "verifyTitle": "Prüfung",
       "verifySubtitle": "Geben Sie den 6-stelligen Code ein, den die App anzeigt.",
+      "emailCodeLabel": "Per E-Mail oder von einem Administrator erhaltener Code",
+      "emailCodeHelp": "Ein 6-stelliger Code wurde an die E-Mail-Adresse Ihres Kontos gesendet. Er ist zum Aktivieren des ersten Faktors erforderlich. Ohne E-Mail kann ein Administrator Ihnen einen geben (24 Stunden gültig).",
+      "emailCodeWrong": "E-Mail-Code falsch oder abgelaufen. Starten Sie die Einrichtung neu, um einen neuen Code zu erhalten.",
+      "emailCodeNotSent": "Der E-Mail-Code konnte nicht gesendet werden. Bitten Sie einen Administrator um einen Einrichtungscode.",
       "wrongCode": "Code falsch. Prüfen Sie die Uhrzeit Ihres Geräts und versuchen Sie es erneut.",
       "backToQr": "Zurück zum QR-Code",
       "activated": "Authentifizierungs-App aktiviert.",
@@ -250,6 +254,21 @@
       "reauthRequired": "Ihre Anmeldung ist zu alt, um diese Aktion zu bestätigen.",
       "reauthLogin": "Erneut anmelden",
       "reauthLoginTip": "Abmelden und erneut anmelden, um diese Aktion zu bestätigen"
+    },
+    "sessionsProfile": {
+      "title": "Verbundene Geräte",
+      "loading": "Sitzungen werden geladen…",
+      "loadError": "Sitzungen konnten nicht geladen werden.",
+      "retry": "Erneut versuchen",
+      "retryTip": "Sitzungsliste neu laden",
+      "empty": "Keine aktive Sitzung.",
+      "current": "Dieses Gerät",
+      "lastSeen": "Letzte Aktivität: {date}",
+      "unknownDevice": "Unbekanntes Gerät",
+      "revokeTip": "Dieses Gerät abmelden",
+      "revokeCurrentTip": "Dieses Gerät abmelden (Sie werden abgemeldet)",
+      "revoked": "Sitzung beendet",
+      "revokeError": "Sitzung konnte nicht beendet werden, erneut versuchen."
     },
     "mfaProfile": {
       "title": "Sicherheit",
@@ -1311,6 +1330,8 @@
       "linkCopied": "Link in die Zwischenablage kopiert",
       "saved": "Dokument gespeichert",
       "savePending": "Speicherung ausstehend — wird automatisch synchronisiert",
+      "readOnlyDowngraded": "Ihre Schreibrechte wurden entzogen: Das Dokument ist jetzt schreibgeschützt.",
+      "accessLost": "Sie haben keinen Zugriff mehr auf dieses Dokument.",
       "saveError": "Fehler beim Speichern",
       "iconChangeError": "Fehler beim Ändern des Symbols",
       "classificationUpdated": "Klassifizierung aktualisiert",
@@ -2147,6 +2168,7 @@
         "quota": "Kontingent erreicht",
         "forbidden": "Zugriff auf diesen Bereich verweigert",
         "server": "Serverfehler",
+        "rate_limited": "Zu viele Anfragen, bitte gleich erneut versuchen",
         "interrupted": "Upload unterbrochen. Setzen Sie ihn fort, sobald die Verbindung wieder steht."
       },
       "browse": "Durchsuchen",
@@ -3273,6 +3295,8 @@
     "scopeWebhooks": "Webhooks",
     "scopeMediaRead": "Mediathek (Lesen)",
     "scopeMediaWrite": "Mediathek (Schreiben)",
+    "scopeDatabasesRead": "Datenbanken (Lesen)",
+    "scopeDatabasesWrite": "Datenbanken (Schreiben)",
     "scopeCalendarsRead": "Kalender (Lesen)",
     "scopeCalendarsWrite": "Kalender (Schreiben)",
     "revokeConfirmTitle": "Schlüssel „{name}“ widerrufen?",

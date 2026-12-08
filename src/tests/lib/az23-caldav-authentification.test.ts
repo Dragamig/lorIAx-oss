@@ -358,3 +358,31 @@ describe("B2 : un compte protégé par un second facteur n'ouvre pas CalDAV par 
     ).resolves.toBeNull();
   });
 });
+
+describe("L2-5 : pas d'oracle temporel d'existence de compte en CalDAV", () => {
+  it("compte inexistant : une vérification bcrypt exactement", async () => {
+    bcryptCompare.mockResolvedValue(false as never);
+    dbState.queue.push([]);
+    await expect(
+      authenticateCalDAV(basicRequest(freshEmail(), "pw", freshIp()))
+    ).resolves.toBeNull();
+    expect(bcryptCompare).toHaveBeenCalledTimes(1);
+  });
+  it("compte sans mot de passe local : une vérification bcrypt exactement", async () => {
+    bcryptCompare.mockResolvedValue(false as never);
+    const email = freshEmail();
+    dbState.queue.push(dbUser(email, { passwordHash: null }));
+    await expect(
+      authenticateCalDAV(basicRequest(email, "pw", freshIp()))
+    ).resolves.toBeNull();
+    expect(bcryptCompare).toHaveBeenCalledTimes(1);
+  });
+  it("compte suspendu : une vérification bcrypt exactement", async () => {
+    const email = freshEmail();
+    dbState.queue.push(dbUser(email, { suspendedAt: new Date() }));
+    await expect(
+      authenticateCalDAV(basicRequest(email, "pw", freshIp()))
+    ).resolves.toBeNull();
+    expect(bcryptCompare).toHaveBeenCalledTimes(1);
+  });
+});

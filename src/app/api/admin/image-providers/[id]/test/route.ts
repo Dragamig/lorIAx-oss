@@ -5,6 +5,7 @@ import { eq, and } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { hasGlobalRole } from "@/lib/auth/rbac";
 import { decrypt } from "@/lib/crypto";
+import { secretContext } from "@/lib/crypto-format";
 import { getRequestOrgId } from "@/lib/org/get-request-org";
 import {
   searchPexels,
@@ -13,6 +14,7 @@ import {
   searchGetty,
 } from "@/lib/images/adapters";
 import { searchUnsplash } from "@/lib/images/unsplash";
+import { safeErrorResponse } from "@/lib/api/safe-error";
 
 export async function POST(
   _req: Request,
@@ -40,7 +42,7 @@ export async function POST(
     return NextResponse.json({ ok: false, error: "Fournisseur introuvable" }, { status: 404 });
 
   const apiKey = row.apiKeyEnc
-    ? decrypt(row.apiKeyEnc)
+    ? decrypt(row.apiKeyEnc, secretContext("image_providers", "api_key_enc", row.id))
     : row.providerType === "unsplash"
       ? (process.env.UNSPLASH_ACCESS_KEY ?? "")
       : "";
@@ -78,7 +80,12 @@ export async function POST(
     }
     return NextResponse.json({ ok: true, sample: total });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Erreur inconnue";
-    return NextResponse.json({ ok: false, error: message });
+    const res = safeErrorResponse(err, {
+      context: "api/admin/image-providers/test",
+      status: 200,
+      message: "Le test du fournisseur a échoué.",
+      extra: { ok: false },
+    });
+    return res;
   }
 }

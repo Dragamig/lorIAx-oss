@@ -50,12 +50,17 @@ describe("apiEditorSchema", () => {
     }
     expect(API_REJECTED_BLOCKS).toEqual(
       expect.arrayContaining([
-        "databaseBlock", "designBlock", "spreadsheetBlock", "whiteboardBlock",
+        "designBlock", "spreadsheetBlock", "whiteboardBlock",
         "mindmapBlock", "mapBlock", "calendarBlock", "chronoBlock",
         "presentationBlock", "videoEditorBlock", "meetingBlock", "syncedBlock",
         "buttonBlock", "fileBlock",
       ]),
     );
+  });
+
+  it("databaseBlock est un nœud du schéma API", () => {
+    expect(Object.keys(apiEditorSchema.nodes)).toContain("databaseBlock");
+    expect(API_REJECTED_BLOCKS).not.toContain("databaseBlock");
   });
 
   it("API_ALLOWED_NODES correspond aux nœuds du schéma", () => {

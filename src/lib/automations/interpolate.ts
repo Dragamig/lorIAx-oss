@@ -26,6 +26,8 @@
  * valeurs absentes deviennent une chaîne vide.
  */
 
+import { isForbiddenKey } from "@/lib/security/safe-keys";
+
 /** Source du motif d'un placeholder : chemins pointés, tirets (uuid) et signe + (today+N). */
 export const PLACEHOLDER_PATTERN = "\\{\\{\\s*([\\w.+-]+)\\s*\\}\\}";
 
@@ -87,17 +89,24 @@ function resolvePath(root: unknown, path: string): unknown {
   let cur = root;
   for (const key of path.split(".")) {
     if (cur == null || typeof cur !== "object") return undefined;
+    if (isForbiddenKey(key) || !Object.prototype.hasOwnProperty.call(cur, key)) return undefined;
     cur = (cur as Record<string, unknown>)[key];
   }
   return cur;
 }
 
+/**
+ * `transform` (optionnel) est appliqué à CHAQUE valeur substituée (jamais au
+ * gabarit) : échappement HTML d'un corps de courriel, neutralisation d'une
+ * entrée externe avant un prompt, etc.
+ */
 export function interpolate(
   template: string,
   payload: InterpolationPayload,
-  extra?: Record<string, string>
+  extra?: Record<string, string>,
+  transform?: (value: string) => string
 ): string {
-  return template.replace(placeholderRegex(), (_match, path: string) => {
+  const resolve = (path: string): string => {
     if (isDateToken(path)) return resolveDateToken(path);
     if (path === "rowId") return payload.rowId ?? "";
     if (path === "databaseId") return payload.databaseId ?? "";
@@ -136,6 +145,10 @@ export function interpolate(
     // connues du payload, mais avant le fallback vide.
     if (extra && Object.prototype.hasOwnProperty.call(extra, path)) return extra[path];
     return "";
+  };
+  return template.replace(placeholderRegex(), (_match, path: string) => {
+    const value = resolve(path);
+    return transform ? transform(value) : value;
   });
 }
 

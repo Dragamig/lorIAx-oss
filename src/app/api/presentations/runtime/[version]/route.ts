@@ -20,6 +20,7 @@ import { KNOWN_RUNTIME_VERSIONS } from "@/lib/presentations/runtime";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { guardPresentationsModule } from "@/lib/presentations/guards";
 
+import logger from "@/lib/logger";
 /** Catalogues embarqués par le runtime, seules valeurs acceptées en requête. */
 const RUNTIME_LANGS = new Set([
   "en", "fr", "es", "de", "it", "pt", "ja", "zh-Hans", "zh-Hant",
@@ -144,7 +145,7 @@ export async function GET(
   try {
     html = await prepareRuntime(version, lang);
   } catch (err) {
-    console.error("[presentations/runtime] Artefact illisible :", err);
+    logger.error({ err }, "[presentations/runtime] Artefact illisible :");
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });
   }
 

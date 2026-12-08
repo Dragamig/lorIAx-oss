@@ -19,6 +19,7 @@ import { logActivity } from "@/lib/activity";
 import logger from "@/lib/logger";
 import slugify from "slugify";
 import { randomUUID } from "crypto";
+import { insertWithUniquePath } from "./unique-path";
 import { enforceClassificationFloor } from "@/lib/auth/classification";
 import type { ClassificationLevel } from "@/types";
 
@@ -27,6 +28,18 @@ export class SpaceNotFoundError extends Error {
   constructor(public readonly spaceId: string) {
     super(`Espace introuvable : ${spaceId}`);
     this.name = "SpaceNotFoundError";
+  }
+}
+
+/**
+ * Levée quand `parentId` ne désigne pas un dossier de l'espace cible
+ * (inexistant, d'un autre espace ou d'une autre organisation, ou non dossier).
+ * Réponse uniforme pour ne pas servir d'oracle d'existence.
+ */
+export class ParentNotFoundError extends Error {
+  constructor(public readonly parentId: string) {
+    super("Dossier parent introuvable");
+    this.name = "ParentNotFoundError";
   }
 }
 
@@ -89,7 +102,6 @@ export async function createDocument(input: CreateDocumentInput) {
   if (!title || !title.trim()) throw new Error("Title required");
 
   const slug = slugify(title, { lower: true, strict: true });
-  const filePath = `${slug}.md`;
   const id = randomUUID();
 
   if (
@@ -99,6 +111,20 @@ export async function createDocument(input: CreateDocumentInput) {
     )
   )
     throw new Error("Invalid parentId UUID");
+
+  // Le parent doit être un dossier de l'espace cible : l'espace est la seule
+  // borne ici (l'appelant a déjà borné l'espace à son organisation). Sans ce
+  // contrôle, un automatisme référençait un parent d'un autre tenant.
+  if (parentId) {
+    const [parent] = await db
+      .select({ spaceId: documents.spaceId, isFolder: documents.isFolder })
+      .from(documents)
+      .where(eq(documents.id, parentId))
+      .limit(1);
+    if (!parent || parent.spaceId !== spaceId || !parent.isFolder) {
+      throw new ParentNotFoundError(parentId);
+    }
+  }
 
   // Ordre anti-course : on réserve d'abord la ligne `documents` (unique sur
   // (space_id, file_path), 23505 en cas d'homonyme) et l'état Yjs dans une même
@@ -110,7 +136,6 @@ export async function createDocument(input: CreateDocumentInput) {
     parentId: parentId || null,
     title,
     slug,
-    filePath,
     visibility: visibility || "team",
     // Plancher de l'espace : un appelant (automatisme compris) ne crée pas un
     // document moins classé que son espace, comme les routes REST.
@@ -126,12 +151,22 @@ export async function createDocument(input: CreateDocumentInput) {
     contentText: contentText || null,
   };
 
-  const created = await db.transaction(async (tx) => {
-    const [row] = await tx.insert(documents).values(values).returning();
-    // Sans état Yjs, le document s'ouvrirait vide : l'échec annule la ligne.
-    if (contentJson) await seedCollabStateFromJson(row.id, contentJson, tx);
-    return row;
-  });
+  // Chemin unique : en cas d'homonyme, repli sur un chemin suffixé par l'id.
+  const { row: created, filePath } = await insertWithUniquePath(
+    slug,
+    id,
+    false,
+    (candidate) =>
+      db.transaction(async (tx) => {
+        const [row] = await tx
+          .insert(documents)
+          .values({ ...values, filePath: candidate })
+          .returning();
+        // Sans état Yjs, le document s'ouvrirait vide : l'échec annule la ligne.
+        if (contentJson) await seedCollabStateFromJson(row.id, contentJson, tx);
+        return row;
+      }),
+  );
 
   // Écrit le markdown + commit git uniquement si un contenu est fourni.
   if (content || contentJson) {

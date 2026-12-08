@@ -4,6 +4,9 @@ import { validateExternalUrl } from "@/lib/security/url-validator";
 import { safeExternalFetch, OutboundRequestError } from "@/lib/security/outbound-fetch";
 import { parseJson } from "@/lib/api/parse-json";
 import { z } from "zod";
+import { limitUserRoute } from "@/lib/http/route-rate-limit";
+import { RATE_LIMITS } from "@/lib/rate-limit";
+import { safeErrorResponse } from "@/lib/api/safe-error";
 
 const dataProxySchema = z
   .object({
@@ -33,6 +36,11 @@ export async function POST(req: NextRequest) {
   if (!user) {
     return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
   }
+
+  const limited = await limitUserRoute("data-proxy", user.id, RATE_LIMITS.dataProxy);
+
+  if (limited) return limited;
+
 
   const parsedBody = await parseJson(req, dataProxySchema);
   if (!parsedBody.ok) return parsedBody.response;
@@ -123,7 +131,10 @@ export async function POST(req: NextRequest) {
     if (err instanceof Error && err.name === "TimeoutError") {
       return NextResponse.json({ error: "Délai d'attente dépassé (15s)" }, { status: 504 });
     }
-    const message = err instanceof Error ? err.message : "Erreur de récupération";
-    return NextResponse.json({ error: message }, { status: 502 });
+    return safeErrorResponse(err, {
+      context: "api/data-proxy",
+      status: 502,
+      message: "Erreur de récupération.",
+    });
   }
 }

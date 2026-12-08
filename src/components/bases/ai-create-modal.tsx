@@ -56,7 +56,7 @@ export function AiCreateModal({ spaceId, open, onClose, onCreated }: AiCreateMod
       const res = await fetch("/api/databases/ai-generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "propose", description }),
+        body: JSON.stringify({ mode: "propose", spaceId, description }),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Erreur IA");

@@ -4,6 +4,8 @@ import logger from "@/lib/logger";
 import { media, spaces, type MediaKind } from "@/lib/db/schema";
 import { rerankCandidates, fetchLimitForRerank } from "@/lib/ai/rerank";
 import type { RerankSurface } from "@/lib/ai/rerank-settings";
+import { isClassificationAllowed, type ProviderLocality } from "@/lib/ai/classification-policy";
+import { PERSONAL_MEDIA_CLASSIFICATION } from "@/lib/ai/classification-sources";
 import { sanitizeRagContent } from "@/lib/ai/sanitize-content";
 import { listableMediaCondition } from "@/lib/media/list";
 import { mediaThumbnailUrl } from "@/lib/media/urls";
@@ -31,7 +33,8 @@ export type MediaContentHit = {
   score: number;
 };
 
-type Candidate = MediaContentHit & { chunkText: string };
+/** `classification` : celle de l'espace du média (héritée), jamais renvoyée à l'interface. */
+type Candidate = MediaContentHit & { chunkText: string; classification: string };
 
 /**
  * Recherche par contenu des médias, avec métadonnées d'affichage.
@@ -48,7 +51,16 @@ export async function searchMediaContent(
   user: SessionUser,
   orgId: string,
   query: string,
-  opts: { limit?: number; surface: RerankSurface },
+  opts: {
+    limit?: number;
+    surface: RerankSurface;
+    /**
+     * Nature du fournisseur qui recevra le texte (chat). Les médias classifiés au-dessus de son
+     * plafond sont écartés AVANT le reclassement. Absent : recherche affichée à l'utilisateur
+     * seulement, aucun texte n'est envoyé à un modèle de génération.
+     */
+    locality?: ProviderLocality;
+  },
 ): Promise<Candidate[]> {
   const limit = opts.limit ?? MEDIA_CONTENT_DEFAULT_LIMIT;
   try {
@@ -67,6 +79,8 @@ export async function searchMediaContent(
         thumbnailKey: media.thumbnailKey,
         currentVersion: media.currentVersion,
         spaceName: spaces.name,
+        spaceId: media.spaceId,
+        spaceClassification: spaces.classification,
       })
       .from(media)
       .leftJoin(spaces, eq(spaces.id, media.spaceId))
@@ -77,6 +91,9 @@ export async function searchMediaContent(
     for (const h of hits) {
       const r = byId.get(h.mediaId);
       if (!r) continue;
+      // Espace introuvable alors que le média y est rattaché : « secret ». Média sans espace : niveau personnel.
+      const classification = r.spaceId ? (r.spaceClassification ?? "secret") : PERSONAL_MEDIA_CLASSIFICATION;
+      if (opts.locality && !isClassificationAllowed(classification, opts.locality)) continue;
       candidates.push({
         id: r.id,
         filename: r.filename,
@@ -87,11 +104,15 @@ export async function searchMediaContent(
         snippet: h.chunkText.slice(0, MEDIA_SNIPPET_MAX),
         score: h.score,
         chunkText: h.chunkText,
+        classification,
       });
     }
+    if (candidates.length === 0) return [];
 
     return await rerankCandidates(query, candidates, {
       getText: (c) => `${c.title || c.filename}\n\n${c.chunkText}`,
+      // Plafond du reclasseur : un extrait au-dessus n'est jamais envoyé (V14.2.3, R6).
+      getClassification: (c) => c.classification,
       topN: limit,
       surface: opts.surface,
       userId: user.id,
@@ -117,10 +138,11 @@ export async function buildMediaChatContext(
   user: SessionUser,
   orgId: string | null,
   query: string,
+  locality: ProviderLocality,
   limit = 3,
 ): Promise<string> {
   if (!orgId) return "";
-  const hits = await searchMediaContent(user, orgId, query, { limit, surface: "chat" });
+  const hits = await searchMediaContent(user, orgId, query, { limit, surface: "chat", locality });
   if (hits.length === 0) return "";
   const entries = hits.map((h) => {
     // Valeur d'attribut : aucun caractère qui puisse fermer ou prolonger l'attribut.

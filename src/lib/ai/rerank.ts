@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import logger from "@/lib/logger";
+import { safeExternalFetch } from "@/lib/security/outbound-fetch";
 import { logAIUsage } from "@/lib/ai/usage-logger";
 import {
   resolveRerankProviderInOrg,
@@ -328,20 +329,29 @@ export async function rerankCandidatesScored<T>(
     };
     if (provider.apiKey) headers.Authorization = `Bearer ${provider.apiKey}`;
 
-    const response = await fetch(`${provider.baseUrl}/rerank`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        model: provider.model,
-        query,
-        documents: texts,
-        // Classement complet demande : le cache stocke l'ordre entier, la
-        // troncature a `topN` se fait cote application (voir plus bas). Sans
-        // cela, un premier appel a topN=2 puis un second a topN=4 sur la
-        // meme requete ne rendrait que 2 resultats en cache.
-        top_n: texts.length,
-      }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+    // Appel sortant vers une adresse venue de la configuration : même règle que
+    // les embeddings. Une adresse privée n'est admise que pour un reclasseur
+    // `local` (posé par l'administration d'instance), les métadonnées cloud ne
+    // le sont jamais.
+    const response = await safeExternalFetch(`${provider.baseUrl}/rerank`, {
+      allowPrivateTargets: provider.locality === "local",
+      timeoutMs: TIMEOUT_MS,
+      maxBytes: 5 * 1024 * 1024,
+      maxRedirects: 0,
+      init: {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          model: provider.model,
+          query,
+          documents: texts,
+          // Classement complet demande : le cache stocke l'ordre entier, la
+          // troncature a `topN` se fait cote application (voir plus bas). Sans
+          // cela, un premier appel a topN=2 puis un second a topN=4 sur la
+          // meme requete ne rendrait que 2 resultats en cache.
+          top_n: texts.length,
+        }),
+      },
     });
 
     if (!response.ok) {

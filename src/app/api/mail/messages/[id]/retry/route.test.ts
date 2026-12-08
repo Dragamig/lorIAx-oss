@@ -1,3 +1,4 @@
+import logger from "@/lib/logger";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
@@ -80,7 +81,7 @@ describe("POST /api/mail/messages/[id]/retry", () => {
     expect(await res.json()).toMatchObject({ code: "quota_abuse", limit: null });
   });
   it("returns 500 on an unknown reason", async () => {
-    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const spy = vi.spyOn(logger, "error").mockImplementation(() => {});
     h.retry.mockResolvedValue({ ok: false, reason: "mystery" });
     expect((await call()).status).toBe(500);
     expect(spy).toHaveBeenCalled();

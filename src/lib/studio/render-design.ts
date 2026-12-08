@@ -16,6 +16,7 @@ import type { DesignDocument, DesignPage, PageDimensions, PageFormat } from "@/c
 import { PAGE_FORMATS } from "@/components/editor/extensions/design-constants";
 import { assertPublicHostname } from "@/lib/security/url-validator-server";
 
+import logger from "@/lib/logger";
 export type RenderFormat = "png" | "pdf";
 
 export interface RenderResult {
@@ -251,8 +252,9 @@ async function renderPdf(design: DesignDocument, multiplier: number): Promise<Re
   // Anti-OOM : on borne le nombre de pages rasterisées ; au-delà, on tronque.
   const pages = design.pages.slice(0, MAX_PDF_PAGES);
   if (design.pages.length > MAX_PDF_PAGES) {
-    console.warn(
-      `renderDesign: document de ${design.pages.length} pages tronqué à ${MAX_PDF_PAGES} pour le rendu PDF`,
+    logger.warn(
+      { pages: design.pages.length, max: MAX_PDF_PAGES },
+      "renderDesign: document tronqué pour le rendu PDF",
     );
   }
   for (const page of pages) {

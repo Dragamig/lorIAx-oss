@@ -48,6 +48,15 @@ const baseEnvSchema = z.object({
   DEFAULT_AI_PROVIDER: z.string().default("ollama"),
   DEFAULT_AI_MODEL: z.string().default("gemma4:e4b"),
 
+  // Session : délai d'inactivité en millisecondes (défaut 8 h, 0 = désactivé) [OPTIONAL]
+  AUTH_SESSION_IDLE_TIMEOUT_MS: z.string().optional(),
+  LOG_SHIP_URL: z.string().optional(),
+  LOG_SHIP_TOKEN: z.string().optional(),
+  LOG_SHIP_FLUSH_MS: z.string().optional(),
+  AUDIT_LOG_RETENTION_DAYS: z.string().optional(),
+  LOG_FINGERPRINT_KEY: z.string().optional(),
+  LOG_DENIED_RESPONSES: z.string().optional(),
+
   // CalDAV [OPTIONAL]
   CALDAV_ENABLED: z
     .string()
@@ -93,6 +102,26 @@ const baseEnvSchema = z.object({
   TRANSCRIPTION_ENGINE: z.string().default("whisper"),
   // Vocabulaire métier partagé (noms propres, acronymes) [OPTIONAL]
   TRANSCRIPTION_VOCABULARY: z.string().optional(),
+
+  // File de transcription : simultanéité par processus et attente maximale [OPTIONAL]
+  TRANSCRIPTION_CONCURRENCY: z.string().optional(),
+  TRANSCRIPTION_MAX_QUEUE: z.string().optional(),
+
+  // TLS vers PostgreSQL : disable, require, verify-full (lu par lib/db/connection.ts) [OPTIONAL]
+  DATABASE_SSLMODE: z.string().optional(),
+  DATABASE_SSL_ROOT_CERT: z.string().optional(),
+
+  // SMTP : impose STARTTLS (lu par le module e-mail) [OPTIONAL]
+  SMTP_REQUIRE_TLS: z.string().optional(),
+
+  // Antivirus clamd : analyse des fichiers téléversés si CLAMD_HOST est défini [OPTIONAL]
+  CLAMD_HOST: z.string().optional(),
+  CLAMD_PORT: z.string().optional(),
+  CLAMD_TIMEOUT_MS: z.string().optional(),
+  CLAMD_MAX_BYTES: z.string().optional(),
+
+  // Jeton facultatif donnant accès au détail de /api/health [OPTIONAL]
+  HEALTH_DETAIL_TOKEN: z.string().optional(),
 
   // Enregistrement audio / Egress [OPTIONAL]
   LIVEKIT_EGRESS_PATH: z.string().default("/recordings"),

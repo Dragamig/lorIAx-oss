@@ -9,6 +9,13 @@ vi.mock("@/lib/ai/provider-resolver", () => ({
 vi.mock("@/lib/ai/rerank-settings", () => ({
   isRerankEnabledFor: vi.fn(),
 }));
+const safeFetch = vi.hoisted(() => ({ opts: [] as Array<{ allowPrivateTargets?: boolean }> }));
+vi.mock("@/lib/security/outbound-fetch", () => ({
+  safeExternalFetch: (url: string, o: { allowPrivateTargets?: boolean; init?: RequestInit }) => {
+    safeFetch.opts.push({ allowPrivateTargets: o.allowPrivateTargets });
+    return fetch(url, o.init);
+  },
+}));
 vi.mock("@/lib/ai/usage-logger", () => ({ logAIUsage: vi.fn() }));
 vi.mock("@/lib/logger", () => ({
   default: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() },
@@ -73,6 +80,24 @@ describe("oversampleLimit", () => {
   it("peut descendre sous la limite demandee au-dela du plafond", () => {
     // Regression : c'est precisement ce cas que fetchLimitForRerank corrige.
     expect(oversampleLimit(60)).toBe(40);
+  });
+});
+
+describe("rerank : cible sortante", () => {
+  it.each([
+    ["cloud", false],
+    ["local", true],
+  ] as const)("locality %s : allowPrivateTargets=%s", async (locality, expected) => {
+    vi.mocked(resolveRerankProviderInOrg).mockResolvedValue({ ...PROVIDER, locality });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reponse([{ index: 0, relevance_score: 0.5 }])));
+    safeFetch.opts.length = 0;
+    await rerankCandidates("question", DOCS, {
+      getText: (d) => d.texte,
+      topN: 2,
+      surface: "search",
+      organizationId: null,
+    });
+    expect(safeFetch.opts[0]?.allowPrivateTargets).toBe(expected);
   });
 });
 

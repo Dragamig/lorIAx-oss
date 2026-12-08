@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { MIN_PASSWORD_LENGTH } from "@/lib/auth/password-constants";
 import { getClientSlots } from "@/lib/modules/hooks.client";
 import { ClosedRegistrationCard } from "@/components/auth/closed-registration-card";
 import { useRegistrationOpen } from "@/hooks/use-registration-open";
@@ -135,7 +136,7 @@ export default function RegisterPage() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
-                    minLength={8}
+                    minLength={MIN_PASSWORD_LENGTH}
                     placeholder={t("passwordPlaceholder")}
                   />
                 </div>

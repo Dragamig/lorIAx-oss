@@ -25,7 +25,7 @@ function post(fields: Record<string, string> = { expectedVersion: "2" }, file: F
   const fd = new FormData();
   if (file) fd.set("file", file);
   for (const [k, v] of Object.entries(fields)) fd.set(k, v);
-  return new Request(`http://x/api/media/${ID}/versions`, { method: "POST", body: fd });
+  return new Request(`http://x/api/media/${ID}/versions`, { method: "POST", body: fd, headers: { "content-length": "1000" } });
 }
 
 beforeEach(() => {
