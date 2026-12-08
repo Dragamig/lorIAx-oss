@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   updated: null as Record<string, unknown> | null,
   current: "cloud" as string,
   audit: vi.fn(),
+  role: "super_admin" as string,
 }));
 
 function chain(rows: unknown[]) {
@@ -26,14 +27,14 @@ function chain(rows: unknown[]) {
 }
 
 vi.mock("@/lib/auth/get-user", () => ({
-  getSessionUser: vi.fn(async () => ({ id: "a", globalRole: "admin" })),
+  getSessionUser: vi.fn(async () => ({ id: "a", globalRole: h.role })),
 }));
 vi.mock("@/lib/org/get-request-org", () => ({ getRequestOrgId: vi.fn(async () => "org-a") }));
 vi.mock("@/lib/crypto", () => ({ encrypt: (v: string) => `enc:${v}`, decrypt: (v: string) => v }));
 vi.mock("@/lib/audit/security-events", () => ({ auditSecurity: h.audit }));
 vi.mock("@/lib/db", () => ({
   db: {
-    select: vi.fn(() => chain([{ id: "p", organizationId: "org-a", locality: h.current }])),
+    select: vi.fn(() => chain([{ id: "p", organizationId: "org-a", locality: h.current, apiBaseUrl: "http://ollama:11434" }])),
     insert: vi.fn(() => chain([{ id: "n" }])),
     update: vi.fn(() => chain([])),
     delete: vi.fn(() => chain([])),
@@ -53,6 +54,7 @@ beforeEach(() => {
   h.updated = null;
   h.current = "cloud";
   h.audit.mockReset();
+  h.role = "super_admin";
 });
 
 describe("fournisseurs IA : locality", () => {
@@ -90,5 +92,43 @@ describe("fournisseurs IA : locality", () => {
     const { PATCH } = await import("@/app/api/admin/ai/providers/route");
     await PATCH(req("PATCH", { id: ID, locality: "local" }));
     expect(h.audit).not.toHaveBeenCalled();
+  });
+  it("admin d'organisation : locality local refusée en 403 (POST et PATCH), cloud accepté", async () => {
+    h.role = "admin";
+    const { POST, PATCH } = await import("@/app/api/admin/ai/providers/route");
+    const post = await POST(
+      req("POST", { name: "a", displayName: "A", locality: "local", apiBaseUrl: "http://whisper:8000" }),
+    );
+    expect(post.status).toBe(403);
+    const meta = await POST(
+      req("POST", { name: "a", displayName: "A", locality: "local", apiBaseUrl: "http://169.254.169.254" }),
+    );
+    expect(meta.status).toBe(400);
+    expect(h.inserted).toBeNull();
+    expect((await PATCH(req("PATCH", { id: ID, locality: "local" }))).status).toBe(403);
+    expect(h.updated).toBeNull();
+    expect((await POST(req("POST", { name: "a", displayName: "A", locality: "cloud" }))).status).toBe(201);
+  });
+  it("admin d'organisation : PATCH de apiBaseUrl d'un fournisseur local existant refusé en 403", async () => {
+    h.role = "admin";
+    h.current = "local";
+    const { PATCH } = await import("@/app/api/admin/ai/providers/route");
+    expect((await PATCH(req("PATCH", { id: ID, apiBaseUrl: "http://10.0.0.9:8080" }))).status).toBe(403);
+    expect((await PATCH(req("PATCH", { id: ID, locality: "cloud" }))).status).toBe(403);
+    expect(h.updated).toBeNull();
+  });
+  it("admin d'organisation : autres champs d'un fournisseur local, ou adresse inchangée, acceptés", async () => {
+    h.role = "admin";
+    h.current = "local";
+    const { PATCH } = await import("@/app/api/admin/ai/providers/route");
+    expect((await PATCH(req("PATCH", { id: ID, displayName: "Nouveau" }))).status).toBe(200);
+    expect(
+      (await PATCH(req("PATCH", { id: ID, locality: "local", apiBaseUrl: "http://ollama:11434" }))).status,
+    ).toBe(200);
+  });
+  it("super_admin : peut modifier l'adresse d'un fournisseur local", async () => {
+    h.current = "local";
+    const { PATCH } = await import("@/app/api/admin/ai/providers/route");
+    expect((await PATCH(req("PATCH", { id: ID, apiBaseUrl: "http://10.0.0.9:8080" }))).status).toBe(200);
   });
 });

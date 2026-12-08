@@ -84,6 +84,8 @@ export async function resolveApiKey(key: string, onFailure?: ApiKeyFailureHandle
       userId: apiKeys.userId,
       scopes: apiKeys.scopes,
       revokedAt: apiKeys.revokedAt,
+      createdAt: apiKeys.createdAt,
+      tokenInvalidatedAt: users.tokenInvalidatedAt,
       expiresAt: apiKeys.expiresAt,
       email: users.email,
       name: users.name,
@@ -104,6 +106,12 @@ export async function resolveApiKey(key: string, onFailure?: ApiKeyFailureHandle
 
   // Check revoked
   if (row.revokedAt) return fail("revoked", row.userId);
+
+  // Clé créée avant la dernière invalidation des jetons du compte (changement
+  // de mot de passe ou de rôle, révocation des sessions) : refusée.
+  if (row.tokenInvalidatedAt && row.createdAt && new Date(row.createdAt) < new Date(row.tokenInvalidatedAt)) {
+    return fail("revoked", row.userId);
+  }
 
   // Compte suspendu (V7.4.5), non vérifié ou en changement forcé (V6.3.4) : voie non interactive, refus.
   if (checkAccountUsable(row, { via: "api_key" })) return fail("account_unusable", row.userId);

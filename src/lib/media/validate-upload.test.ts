@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import sharp from "sharp";
-import { validateUpload, MAX_UPLOAD_BYTES } from "./validate-upload";
+import { validateUpload, validateTextContent, MAX_UPLOAD_BYTES } from "./validate-upload";
 
 async function png() {
   return sharp({ create: { width: 4, height: 4, channels: 3, background: "#f00" } }).png().toBuffer();
@@ -91,5 +91,9 @@ describe("validateUpload, profil video", () => {
   it("refuse un type hors liste (400) et au-delà de 200 Mo (413)", async () => {
     expect(await validateUpload({ name: "a.pdf", size: 5, type: "application/pdf" }, mov, "video")).toMatchObject({ ok: false, status: 400 });
     expect(await validateUpload({ name: "a.mov", size: 201 * 1024 * 1024, type: "video/quicktime" }, mov, "video")).toMatchObject({ ok: false, status: 413 });
+  });
+
+  it("refuse un UTF-16 BE de longueur impaire sans lever d'exception", () => {
+    expect(validateTextContent(Buffer.from([0xfe, 0xff, 0x41])).ok).toBe(false);
   });
 });

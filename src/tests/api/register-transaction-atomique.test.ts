@@ -80,6 +80,18 @@ vi.mock("@/lib/db/schema", () => ({
 vi.mock("@/lib/db/schema-org", () => ({ organizationMembers: { __name: "members" } }));
 
 const initRepository = vi.hoisted(() => vi.fn(async () => {}));
+const capState = vi.hoisted(() => ({ full: false }));
+vi.mock("@/lib/org/add-member", async () => {
+  const { organizationMembers } = await import("@/lib/db/schema-org");
+  class OrgFullError extends Error {}
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const addMemberInTx = async (tx: any, a: { orgId: string; userId: string; role: string }) => {
+    if (capState.full) return { ok: false as const, reason: "org-full" as const };
+    await tx.insert(organizationMembers).values({ organizationId: a.orgId, userId: a.userId, role: a.role }).onConflictDoNothing();
+    return { ok: true as const };
+  };
+  return { OrgFullError, resolvePlanCap: async () => null, addMemberInTx, addMemberWithinCap: async () => ({ ok: true as const }) };
+});
 vi.mock("@/lib/git/repository", () => ({ initRepository }));
 const ensurePersonalCalendar = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("@/lib/calendar/auto-provision", () => ({ ensurePersonalCalendar }));
@@ -155,4 +167,17 @@ describe("/api/auth/register : atomicité", () => {
       expect(state.slugs[0]).toContain("user-1".replace(/-/g, ""));
     },
   );
+
+  it("plafond d'utilisateurs atteint sous verrou : 403, rien n'est validé, aucun effet externe", async () => {
+    capState.full = true;
+    try {
+      const res = await POST(req());
+      expect(res.status).toBe(403);
+      expect(state.committed).toEqual([]);
+      expect(initRepository).not.toHaveBeenCalled();
+      expect(sendVerificationEmail).not.toHaveBeenCalled();
+    } finally {
+      capState.full = false;
+    }
+  });
 });

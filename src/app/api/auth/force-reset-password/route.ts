@@ -49,7 +49,10 @@ export async function POST(req: Request) {
   if (currentPassword.length === 0) {
     return NextResponse.json({ error: "Mot de passe actuel requis" }, { status: 400 });
   }
-  const check = validateNewPassword(password);
+  const check = validateNewPassword(password, {
+    email: session.user.email,
+    name: session.user.name,
+  });
   if (!check.ok) {
     return NextResponse.json({ error: check.error }, { status: 400 });
   }

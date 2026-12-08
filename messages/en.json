@@ -44,7 +44,7 @@
       "emailLabel": "Email",
       "emailPlaceholder": "you@organization.com",
       "passwordLabel": "Password",
-      "passwordPlaceholder": "8 characters minimum",
+      "passwordPlaceholder": "12 characters minimum",
       "submit": "Create account",
       "submitting": "Creating…",
       "alreadyAccount": "Already have an account?",
@@ -86,7 +86,7 @@
       "requestNew": "Request a new link",
       "errors": {
         "passwordMismatch": "Passwords do not match",
-        "passwordTooShort": "Password must be at least 8 characters",
+        "passwordTooShort": "Password must be at least 12 characters",
         "default": "Failed to reset password",
         "networkError": "Network error"
       }
@@ -100,7 +100,7 @@
       "submit": "Save",
       "submitting": "Saving…",
       "errors": {
-        "passwordTooShort": "Password must be at least 8 characters",
+        "passwordTooShort": "Password must be at least 12 characters",
         "passwordMismatch": "Passwords do not match",
         "default": "An error occurred"
       }

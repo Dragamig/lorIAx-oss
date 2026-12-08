@@ -274,6 +274,20 @@ const eslintConfig = [
     },
   },
   {
+    // ASVS V16 (item 60) : le code serveur journalise par pino (`@/lib/logger`), jamais par
+    // `console.*` (pas de rédaction ni de neutralisation des retours à la ligne).
+    // Les tests et les scripts CLI (`scripts/`, où console est la sortie voulue) ne sont pas visés.
+    files: ["src/app/api/**", "src/lib/**", "server.ts", "src/instrumentation.ts", "src/proxy.ts"],
+    ignores: ["**/__tests__/**", "**/*.test.*", "**/*.spec.*"],
+    rules: { "no-console": "error" },
+  },
+  {
+    // Exception : `proxy.ts` s'exécute en runtime Edge, où pino n'est pas disponible. Il écrit
+    // déjà une ligne JSON structurée dont les valeurs passent par `neutralizeLogString`.
+    files: ["src/proxy.ts"],
+    rules: { "no-console": "off" },
+  },
+  {
     // Variables and parameters prefixed with _ are intentionally unused.
     rules: {
       "@typescript-eslint/no-unused-vars": [

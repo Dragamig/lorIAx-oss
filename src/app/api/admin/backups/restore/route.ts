@@ -22,6 +22,7 @@ import { z } from "zod";
 import { pgToolEnv, resolveDatabaseUrl } from "@/lib/db/connection";
 import { getRestoreLimiter } from "@/lib/concurrency/task-limiter";
 
+import logger from "@/lib/logger";
 const restoreSchema = z
   .object({ jobId: z.string().uuid(), confirmPassword: z.string().min(1).max(1000) })
   .strict();
@@ -151,8 +152,9 @@ export async function POST(request: NextRequest) {
     }
     const { list, ignored } = filterRestoreToc(toc);
     if (ignored.length > 0) {
-      console.warn(
-        `[backup.restore] ${ignored.length} entrée(s) de tables retirées ignorée(s) pour ${job.id}`,
+      logger.warn(
+        { jobId: job.id, ignoredCount: ignored.length },
+        "[backup.restore] entrées de tables retirées ignorées",
       );
     }
     const listFile = join(tempDir, "restore.list");

@@ -19,6 +19,7 @@ import {
 } from "@/lib/presentations/template-access";
 import { readTemplateDeck } from "@/lib/presentations/templates";
 
+import logger from "@/lib/logger";
 type Ctx = { params: Promise<{ id: string }> };
 
 const notFound = () => NextResponse.json({ error: "Introuvable" }, { status: 404 });
@@ -50,7 +51,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
     const deck = await readTemplateDeck(row);
     return NextResponse.json({ template: row, deck });
   } catch (err) {
-    console.error("[presentations/templates/GET] Erreur S3 :", err);
+    logger.error({ err }, "[presentations/templates/GET] Erreur S3 :");
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });
   }
 }
@@ -101,7 +102,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     if (!updated) return notFound();
     return NextResponse.json({ template: updated });
   } catch (err) {
-    console.error("[presentations/templates/PATCH] Erreur :", err);
+    logger.error({ err }, "[presentations/templates/PATCH] Erreur :");
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });
   }
 }
@@ -126,7 +127,7 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
     if (!updated) return notFound();
     return NextResponse.json({ template: updated });
   } catch (err) {
-    console.error("[presentations/templates/DELETE] Erreur :", err);
+    logger.error({ err }, "[presentations/templates/DELETE] Erreur :");
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });
   }
 }

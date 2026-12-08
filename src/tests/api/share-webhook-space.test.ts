@@ -71,6 +71,7 @@ vi.mock("@/lib/webhooks/dispatch", () => ({
 
 import { POST, DELETE } from "@/app/api/documents/[id]/share/route";
 import { dispatchWebhookEvent } from "@/lib/webhooks/dispatch";
+import { logActivity } from "@/lib/activity";
 
 const mockDispatch = vi.mocked(dispatchWebhookEvent);
 
@@ -100,6 +101,24 @@ describe("share.created : la charge utile porte l'espace du document", () => {
     expect(res.status).toBe(200);
     expect(mockDispatch.mock.calls.at(-1)![0]).toBe("share.created");
     expect(derniereCharge()).toHaveProperty("spaceId", ESPACE);
+  });
+});
+
+describe("share.created : le jeton n'est ni journalisé ni diffusé (ASVS V16.2.5)", () => {
+  it("ni le journal d'activité ni la charge utile du webhook ne contiennent le jeton", async () => {
+    h.lectures = [documentLu, espaceLu, []];
+
+    const res = await POST(
+      new NextRequest("http://acme.test/api/documents/doc-1/share", { method: "POST" }),
+      { params: Promise.resolve({ id: DOCUMENT }) }
+    );
+
+    expect(res.status).toBe(200);
+    const journal = JSON.stringify(vi.mocked(logActivity).mock.calls);
+    expect(journal).not.toContain("jeton");
+    expect(vi.mocked(logActivity).mock.calls[0][0].metadata).toMatchObject({ shareId: "share-1" });
+    expect(derniereCharge()).not.toHaveProperty("token");
+    expect(JSON.stringify(derniereCharge())).not.toContain("jeton");
   });
 });
 

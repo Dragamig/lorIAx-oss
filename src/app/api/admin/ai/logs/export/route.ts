@@ -7,6 +7,7 @@ import { users, aiProviders } from "@/lib/db/schema";
 import { sql, eq, gte, lte, and, desc } from "drizzle-orm";
 import { aiUsageShortLabel } from "@/lib/ai/usage-labels";
 
+import logger from "@/lib/logger";
 const MAX_EXPORT_ROWS = 10000;
 
 const STATUS_LABELS: Record<string, string> = {
@@ -148,7 +149,7 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (error) {
-    console.error("Logs export error:", error);
+    logger.error({ err: error }, "Logs export error:");
     return NextResponse.json(
       { error: "Erreur lors de l'export des logs" },
       { status: 500 }

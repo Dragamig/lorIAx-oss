@@ -7,6 +7,7 @@ import { setModuleToggle } from "@/lib/modules/toggle";
 import { getModulesState } from "@/lib/modules/enablement";
 import { getModuleScopeOrgId } from "@/lib/modules/org-context";
 
+import logger from "@/lib/logger";
 const bodySchema = z.object({ enabled: z.boolean() });
 
 export async function PATCH(
@@ -89,7 +90,7 @@ export async function PATCH(
     const refreshed = await getModulesState(orgId);
     return NextResponse.json({ id, enabled: parsed.data.enabled, states: refreshed });
   } catch (error) {
-    console.error("PATCH /admin/modules/[id] error:", error);
+    logger.error({ err: error }, "PATCH /admin/modules/[id] error:");
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });
   }
 }

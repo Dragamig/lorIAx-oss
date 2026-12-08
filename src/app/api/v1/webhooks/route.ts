@@ -150,7 +150,18 @@ export async function POST(request: Request) {
       id: webhookId,
       secret: encrypt(secret, secretContext("webhooks", "secret", webhookId)),
     })
-    .returning();
+    .returning({
+      id: webhooks.id,
+      userId: webhooks.userId,
+      spaceId: webhooks.spaceId,
+      url: webhooks.url,
+      events: webhooks.events,
+      active: webhooks.active,
+      failureCount: webhooks.failureCount,
+      createdAt: webhooks.createdAt,
+      updatedAt: webhooks.updatedAt,
+      organizationId: webhooks.organizationId,
+    });
 
   return apiSuccess(
     {

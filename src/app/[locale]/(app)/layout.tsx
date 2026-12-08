@@ -13,6 +13,7 @@ import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { OrganizationProvider } from "@/lib/org/organization-context";
 import { getSessionUser } from "@/lib/auth/get-user";
+import { redirectToLoginIfNoSession } from "@/lib/auth/require-session-page";
 import { hasGlobalRole } from "@/lib/auth/rbac";
 import { getHooks } from "@/lib/modules/hooks";
 import { getProgress } from "@/lib/onboarding/progress";
@@ -47,9 +48,13 @@ async function checkSetupCompleted(user: SessionUser | null) {
 
 export default async function AppLayout({
   children,
+  params,
 }: {
   children: React.ReactNode;
+  params: Promise<{ locale: string }>;
 }) {
+  const { locale } = await params;
+  await redirectToLoginIfNoSession(locale);
   const currentUser = await getSessionUser();
   await checkSetupCompleted(currentUser);
   const licenseData = await getHooks().getLicenseForClient();

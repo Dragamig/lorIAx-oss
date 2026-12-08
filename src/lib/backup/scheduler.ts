@@ -5,6 +5,7 @@ import { systemSettings, backupJobs } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { runBackupAsync } from "./runner";
 
+import logger from "@/lib/logger";
 interface ScheduleConfig {
   clientCron: string;
   technicalCron: string;
@@ -28,12 +29,12 @@ async function triggerScheduledBackup(type: "client" | "technical") {
       .returning();
 
     runBackupAsync(job.id, type).catch((err) => {
-      console.error(`[backup-scheduler] Erreur job ${job.id}:`, err);
+      logger.error({ err, jobId: job.id }, "[backup-scheduler] Erreur job");
     });
 
-    console.log(`[backup-scheduler] Sauvegarde ${type} lancée (job ${job.id})`);
+    logger.info({ type, jobId: job.id }, "[backup-scheduler] Sauvegarde lancée");
   } catch (err) {
-    console.error(`[backup-scheduler] Impossible de lancer la sauvegarde ${type}:`, err);
+    logger.error({ err, type }, "[backup-scheduler] Impossible de lancer la sauvegarde");
   }
 }
 
@@ -51,15 +52,15 @@ export async function initBackupScheduler() {
 
     if (config.clientCron) {
       clientJob = new Cron(config.clientCron, () => triggerScheduledBackup("client"));
-      console.log(`[backup-scheduler] Client planifié : ${config.clientCron}`);
+      logger.info({ cron: config.clientCron }, "[backup-scheduler] Client planifié");
     }
 
     if (config.technicalCron) {
       technicalJob = new Cron(config.technicalCron, () => triggerScheduledBackup("technical"));
-      console.log(`[backup-scheduler] Technique planifié : ${config.technicalCron}`);
+      logger.info({ cron: config.technicalCron }, "[backup-scheduler] Technique planifié");
     }
   } catch (err) {
-    console.error("[backup-scheduler] Erreur d'initialisation:", err);
+    logger.error({ err }, "[backup-scheduler] Erreur d'initialisation:");
   }
 }
 

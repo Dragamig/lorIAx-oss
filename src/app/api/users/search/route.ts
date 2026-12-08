@@ -5,6 +5,8 @@ import { ilike, or, inArray, and } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { getRequestOrgId } from "@/lib/org/get-request-org";
 import { getOrgMemberIds } from "@/lib/org/org-members";
+import { parseSearchLimit } from "@/lib/users/search-limit";
+import { escapeLike } from "@/lib/databases/like-escape";
 
 const SELECT_FIELDS = {
   id: users.id,
@@ -40,13 +42,13 @@ export async function GET(request: NextRequest) {
   }
 
   const q = request.nextUrl.searchParams.get("q") || "";
-  const limit = parseInt(request.nextUrl.searchParams.get("limit") || "10");
+  const limit = parseSearchLimit(request.nextUrl.searchParams.get("limit"));
 
   if (q.length < 1) {
     return NextResponse.json([]);
   }
 
-  const pattern = `%${q}%`;
+  const pattern = `%${escapeLike(q)}%`;
   const results = await db
     .select(SELECT_FIELDS)
     .from(users)

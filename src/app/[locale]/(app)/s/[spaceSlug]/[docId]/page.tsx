@@ -72,7 +72,7 @@ export default async function DocumentPage({
       }
       return "";
     })(),
-    signWsToken(user, { orgId: wsOrgId, expiresIn: "1h" }),
+    signWsToken(user, { orgId: wsOrgId, expiresIn: "1h", audience: "collab" }),
   ]);
 
   const spaceClassification = (space?.classification || "internal") as "public" | "internal" | "confidential" | "secret";

@@ -20,13 +20,15 @@ const h = vi.hoisted(() => ({
   providerConfigured: true,
   getAccessibleSpaceIds: vi.fn(),
   logInfo: vi.fn(),
+  logError: vi.fn(),
 }));
 
 const USER = { id: "u1", email: "a@b.c", name: "A", role: "user" };
 
-vi.mock("@/lib/logger", () => ({
-  logger: { info: h.logInfo, error: vi.fn(), warn: vi.fn() },
-}));
+vi.mock("@/lib/logger", () => {
+  const logger = { info: h.logInfo, error: h.logError, warn: vi.fn() };
+  return { default: logger, logger };
+});
 vi.mock("ai", () => ({
   streamText: h.streamText,
   convertToModelMessages: (...a: unknown[]) => h.convert(...a),
@@ -358,7 +360,8 @@ describe("handleCinderRequest", () => {
   });
 
   it("aucun contenu dans les logs sur erreur de streamText", async () => {
-    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const spy = h.logError;
+    spy.mockClear();
     h.streamText.mockImplementation(() => {
       throw new Error("kaboom");
     });
@@ -366,7 +369,6 @@ describe("handleCinderRequest", () => {
     expect(res.status).toBe(500);
     expect(spy).toHaveBeenCalled();
     expect(JSON.stringify(spy.mock.calls)).not.toContain(MSG);
-    spy.mockRestore();
   });
 
   it("débit refusé : 429 texte", async () => {

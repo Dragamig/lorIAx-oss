@@ -96,7 +96,7 @@ export async function handleCinderRequest(request: NextRequest): Promise<Respons
   try {
     resolved = await resolveCinderModel({ toolsAllowed, orgId });
   } catch (err) {
-    console.error("[Cinder] resolveCinderModel error:", err);
+    logger.error({ err }, "[Cinder] resolveCinderModel error:");
     return new Response(`Erreur provider: ${err instanceof Error ? err.message : String(err)}`, { status: 503 });
   }
 
@@ -202,7 +202,7 @@ ${productDocs}
   try {
     modelMessages = await convertToModelMessages(messages);
   } catch (err) {
-    console.error("[Cinder] convertToModelMessages error:", err);
+    logger.error({ err }, "[Cinder] convertToModelMessages error:");
     return new Response(
       history ? "Requête invalide" : `Erreur conversion messages: ${err instanceof Error ? err.message : String(err)}`,
       { status: 400 },
@@ -262,7 +262,7 @@ ${productDocs}
       },
     });
   } catch (err) {
-    console.error("[Cinder] streamText error:", err);
+    logger.error({ err }, "[Cinder] streamText error:");
     return new Response(
       history ? "Erreur interne" : `Erreur streamText: ${err instanceof Error ? err.message : String(err)}`,
       { status: 500 },

@@ -5,6 +5,7 @@ import type { NextConfig } from "next";
 import { withSerwist } from "@serwist/turbopack";
 import createNextIntlPlugin from "next-intl/plugin";
 import { frameHeaderRules } from "./src/lib/media/frame-policy";
+import { tokenReferrerRules } from "./src/lib/security/token-referrer";
 import { legacyStudioImageRedirect } from "./src/lib/media/legacy-redirects";
 
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
@@ -123,6 +124,8 @@ const nextConfig: NextConfig = {
       },
       // X-Frame-Options : DENY partout, SAMEORIGIN pour la lecture d'un média (aperçu PDF).
       ...frameHeaderRules(),
+      // no-referrer sur les URL à jeton, après la règle générale qu'il remplace.
+      ...tokenReferrerRules(),
       {
         /**
          * Le runtime de présentation est fait pour être encadré par nos propres

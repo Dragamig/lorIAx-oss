@@ -242,6 +242,6 @@
     "url": "git+https://github.com/Dragamig/lorIAx-oss.git"
   },
   "loriax": {
-    "basedOn": "1.243.x"
+    "basedOn": "1.244.x"
   }
 }

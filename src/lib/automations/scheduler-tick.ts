@@ -8,6 +8,7 @@ import { tickCron, tickDateAutomations } from "@/lib/automations/executor";
 import { withTimeout } from "@/lib/automations/with-timeout";
 import { MAILING_STEP_TIMEOUT_MS } from "@/lib/mailing/timeouts";
 
+import logger from "@/lib/logger";
 /** La purge de rétention Tally n'a pas besoin de tourner chaque minute. */
 export const TALLY_PURGE_EVERY_MS = 10 * 60_000;
 let lastTallyPurge = 0;
@@ -26,12 +27,12 @@ export async function automationSchedulerTick(): Promise<void> {
   try {
     await withTimeout("automations-cron", () => tickCron());
   } catch (err) {
-    console.error("[automations-cron] Erreur:", err);
+    logger.error({ err }, "[automations-cron] Erreur:");
   }
   try {
     await withTimeout("automations-date", () => tickDateAutomations());
   } catch (err) {
-    console.error("[automations-date] Erreur:", err);
+    logger.error({ err }, "[automations-date] Erreur:");
   }
   try {
     await withTimeout("tally-import", async () => {
@@ -39,7 +40,7 @@ export async function automationSchedulerTick(): Promise<void> {
       await failStaleTallyImports();
     });
   } catch (err) {
-    console.error("[tally-import] Erreur:", err);
+    logger.error({ err }, "[tally-import] Erreur:");
   }
   try {
     const now = Date.now();
@@ -51,7 +52,7 @@ export async function automationSchedulerTick(): Promise<void> {
       });
     }
   } catch (err) {
-    console.error("[tally-purge] Erreur:", err);
+    logger.error({ err }, "[tally-purge] Erreur:");
   }
   try {
     const now = Date.now();
@@ -63,7 +64,7 @@ export async function automationSchedulerTick(): Promise<void> {
       });
     }
   } catch (err) {
-    console.error("[auth-sessions-purge] Erreur:", err);
+    logger.error({ err }, "[auth-sessions-purge] Erreur:");
   }
   try {
     const now = Date.now();
@@ -75,7 +76,7 @@ export async function automationSchedulerTick(): Promise<void> {
       });
     }
   } catch (err) {
-    console.error("[audit-log-purge] Erreur:", err);
+    logger.error({ err }, "[audit-log-purge] Erreur:");
   }
   try {
     const now = Date.now();
@@ -87,7 +88,7 @@ export async function automationSchedulerTick(): Promise<void> {
       });
     }
   } catch (err) {
-    console.error("[ai-usage-purge] Erreur:", err);
+    logger.error({ err }, "[ai-usage-purge] Erreur:");
   }
 }
 
@@ -102,6 +103,6 @@ export async function mailingSchedulerTick(): Promise<void> {
       await mailingTick();
     }, MAILING_STEP_TIMEOUT_MS);
   } catch (err) {
-    console.error("[mailing-tick] Erreur:", err);
+    logger.error({ err }, "[mailing-tick] Erreur:");
   }
 }

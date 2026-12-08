@@ -21,7 +21,7 @@ beforeEach(() => {
 describe("ws-token", () => {
   it("compte sain : jeton émis", async () => {
     state.account = { emailVerifiedAt: new Date(), mustResetPassword: false, suspendedAt: null };
-    expect((await GET()).status).toBe(200);
+    expect((await GET(new Request("http://x/api/auth/ws-token"))).status).toBe(200);
   });
   it.each([
     [{ mustResetPassword: true }],
@@ -29,6 +29,6 @@ describe("ws-token", () => {
     [{ suspendedAt: new Date() }],
   ])("compte inutilisable %j : 403", async (acc) => {
     state.account = acc;
-    expect((await GET()).status).toBe(403);
+    expect((await GET(new Request("http://x/api/auth/ws-token"))).status).toBe(403);
   });
 });

@@ -20,10 +20,20 @@ vi.mock("@/components/media/picker/media-picker", () => ({
 }))
 vi.mock("../extensions/file-block", () => ({ FileBlockView: () => null }))
 
-afterEach(cleanup)
+// Les éditeurs Tiptap planifient un minuteur à la création : sans destroy(), il se
+// déclenche après le démontage de jsdom (« document is not defined »).
+const editors: Editor[] = []
+afterEach(() => {
+  cleanup()
+  editors.splice(0).forEach((e) => e.destroy())
+})
 
 const UUID = "11111111-1111-4111-8111-111111111111"
-const mk = () => new Editor({ extensions: [StarterKit, FileBlock] })
+const track = (e: Editor) => {
+  editors.push(e)
+  return e
+}
+const mk = () => track(new Editor({ extensions: [StarterKit, FileBlock] }))
 
 describe("commande Fichier", () => {
   it("est déclarée au manifeste du module library et unique dans commands.tsx", () => {
@@ -72,10 +82,10 @@ describe("commande Fichier", () => {
   })
 
   it("un bloc Fichier existant reste rendu sans module : le nœud reste enregistré", () => {
-    const editor = new Editor({
+    const editor = track(new Editor({
       extensions: [StarterKit, FileBlock],
       content: { type: "doc", content: [{ type: "fileBlock", attrs: { mediaId: UUID, filename: "a.pdf" } }] },
-    })
+    }))
     expect(editor.getJSON().content?.[0].type).toBe("fileBlock")
   })
 })

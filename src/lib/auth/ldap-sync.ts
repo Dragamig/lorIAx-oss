@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { users, spaces } from "@/lib/db/schema";
-import { organizationMembers } from "@/lib/db/schema-org";
+import { addMemberInTx, addMemberWithinCap, OrgFullError, resolvePlanCap } from "@/lib/org/add-member";
 import { eq } from "drizzle-orm";
 import slugify from "slugify";
 import { initRepository } from "@/lib/git/repository";
@@ -56,10 +56,10 @@ export async function syncLdapUser(ldapUser: LdapUser) {
     // Garantir l'appartenance à l'org par défaut (rattrapage des comptes LDAP
     // créés avant le cloisonnement multi-tenant).
     const defaultOrgId = await getDefaultOrgId();
-    await db
-      .insert(organizationMembers)
-      .values({ organizationId: defaultOrgId, userId: existing.id, role: "member" })
-      .onConflictDoNothing();
+    const caught = await addMemberWithinCap({ orgId: defaultOrgId, userId: existing.id, role: "member", keepExistingRole: true });
+    if (!caught.ok && caught.reason === "org-full") {
+      throw new Error("Le plafond d'utilisateurs de l'organisation est atteint");
+    }
 
     return {
       id: existing.id,
@@ -72,28 +72,29 @@ export async function syncLdapUser(ldapUser: LdapUser) {
 
   // Create new user (no password — LDAP-only)
 
-  const [newUser] = await db
-    .insert(users)
-    .values({
-      email,
-      name: ldapUser.name,
-      passwordHash: null,
-      ldapDn: ldapUser.dn,
-    })
-    .returning();
-
-  if (!newUser) throw new Error('Failed to create user');
+  // Compte et appartenance dans une même transaction : le plafond d'utilisateurs
+  // est contrôlé sous verrou, et un refus ne laisse aucun compte orphelin.
+  const orgId = await getDefaultOrgId();
+  const planCap = await resolvePlanCap(orgId);
+  const newUser = await db.transaction(async (tx) => {
+    const [created] = await tx
+      .insert(users)
+      .values({
+        email,
+        name: ldapUser.name,
+        passwordHash: null,
+        ldapDn: ldapUser.dn,
+      })
+      .returning();
+    if (!created) throw new Error('Failed to create user');
+    const added = await addMemberInTx(tx, { orgId, userId: created.id, role: "member", planCap });
+    if (!added.ok) throw new OrgFullError();
+    return created;
+  });
 
   // Create personal space
   const slug = slugify(ldapUser.name, { lower: true, strict: true });
   const gitRepoPath = `personal/${newUser.id}`;
-  const orgId = await getDefaultOrgId();
-
-  // Rattacher le compte LDAP à l'org par défaut (cloisonnement multi-tenant).
-  await db
-    .insert(organizationMembers)
-    .values({ organizationId: orgId, userId: newUser.id, role: "member" })
-    .onConflictDoNothing();
 
   await db.insert(spaces).values({
     name: `Espace de ${ldapUser.name}`,

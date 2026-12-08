@@ -44,7 +44,7 @@
       "emailLabel": "Email",
       "emailPlaceholder": "tu@organizacion.com",
       "passwordLabel": "Contraseña",
-      "passwordPlaceholder": "Mínimo 8 caracteres",
+      "passwordPlaceholder": "Mínimo 12 caracteres",
       "submit": "Crear mi cuenta",
       "submitting": "Creando…",
       "alreadyAccount": "¿Ya tienes cuenta?",
@@ -86,7 +86,7 @@
       "requestNew": "Solicitar un nuevo enlace",
       "errors": {
         "passwordMismatch": "Las contraseñas no coinciden",
-        "passwordTooShort": "La contraseña debe tener al menos 8 caracteres",
+        "passwordTooShort": "La contraseña debe tener al menos 12 caracteres",
         "default": "Error al restablecer la contraseña",
         "networkError": "Error de red"
       }
@@ -100,7 +100,7 @@
       "submit": "Guardar",
       "submitting": "Guardando…",
       "errors": {
-        "passwordTooShort": "La contraseña debe tener al menos 8 caracteres",
+        "passwordTooShort": "La contraseña debe tener al menos 12 caracteres",
         "passwordMismatch": "Las contraseñas no coinciden",
         "default": "Se ha producido un error"
       }

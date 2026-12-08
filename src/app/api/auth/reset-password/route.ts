@@ -1,4 +1,4 @@
-import { validateNewPassword } from "@/lib/auth/password-policy";
+import { MIN_PASSWORD_LENGTH, validateNewPassword } from "@/lib/auth/password-policy";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { users, passwordResetTokens } from "@/lib/db/schema";
@@ -14,7 +14,7 @@ import { markVerifiedAfterPasswordReset } from "@/lib/auth/email-verification";
 
 const schema = z.object({
   token: z.string().min(1, "Token requis"),
-  password: z.string().min(8, "Le mot de passe doit faire au moins 8 caractères"),
+  password: z.string().min(MIN_PASSWORD_LENGTH, `Le mot de passe doit faire au moins ${MIN_PASSWORD_LENGTH} caractères`),
 });
 
 export async function POST(request: Request) {
@@ -93,6 +93,21 @@ export async function POST(request: Request) {
         { error: "Lien invalide ou expiré. Veuillez refaire une demande." },
         { status: 400 }
       );
+    }
+
+    // Contrôle contextuel (e-mail, nom) : possible seulement une fois le jeton
+    // résolu, c'est lui qui désigne le compte.
+    const [account] = await db
+      .select({ email: users.email, name: users.name })
+      .from(users)
+      .where(eq(users.id, resetToken.userId))
+      .limit(1);
+    const contextCheck = validateNewPassword(password, {
+      email: account?.email,
+      name: account?.name,
+    });
+    if (!contextCheck.ok) {
+      return NextResponse.json({ error: contextCheck.error }, { status: 400 });
     }
 
     // Hash new password and update user

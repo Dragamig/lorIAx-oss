@@ -50,34 +50,34 @@ describe("force-reset-password", () => {
   it("refuse si mustResetPassword=false", async () => {
     state.rows = [{ passwordHash: "$2a$12$ancien", mustResetPassword: false }];
     vi.mocked(bcrypt.compare).mockResolvedValue(true as never);
-    const res = await POST(req({ currentPassword: "ancienmdp1", password: "nouveaumdp1" }));
+    const res = await POST(req({ currentPassword: "ancienmdp1", password: "nouveaumdp1234" }));
     expect(res.status).toBe(403);
     expect(state.updates).toHaveLength(0);
   });
 
   it("refuse si le mot de passe actuel est faux", async () => {
     vi.mocked(bcrypt.compare).mockResolvedValue(false as never);
-    const res = await POST(req({ currentPassword: "faux", password: "nouveaumdp1" }));
+    const res = await POST(req({ currentPassword: "faux", password: "nouveaumdp1234" }));
     expect(res.status).toBe(403);
     expect(state.updates).toHaveLength(0);
   });
 
   it("refuse si le mot de passe actuel est absent", async () => {
-    const res = await POST(req({ password: "nouveaumdp1" }));
+    const res = await POST(req({ password: "nouveaumdp1234" }));
     expect(res.status).toBe(400);
     expect(state.updates).toHaveLength(0);
   });
 
   it("refuse un nouveau mot de passe identique à l'ancien", async () => {
     vi.mocked(bcrypt.compare).mockResolvedValue(true as never);
-    const res = await POST(req({ currentPassword: "memeMdp123", password: "memeMdp123" }));
+    const res = await POST(req({ currentPassword: "memeMdp123456", password: "memeMdp123456" }));
     expect(res.status).toBe(400);
     expect(state.updates).toHaveLength(0);
   });
 
   it("cas nominal : met à jour et passe mustResetPassword à false", async () => {
     vi.mocked(bcrypt.compare).mockResolvedValue(true as never);
-    const res = await POST(req({ currentPassword: "ancienmdp1", password: "nouveaumdp1" }));
+    const res = await POST(req({ currentPassword: "ancienmdp1", password: "nouveaumdp1234" }));
     expect(res.status).toBe(200);
     expect(state.updates[0]).toMatchObject({ passwordHash: "$sha256-bcrypt$$2a$12$nouveau", mustResetPassword: false });
   });

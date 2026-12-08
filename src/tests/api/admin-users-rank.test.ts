@@ -38,7 +38,7 @@ vi.mock("@/lib/db", () => {
 vi.mock("@/lib/auth", () => ({ clearAuthUserStateCache: vi.fn() }));
 vi.mock("@/lib/auth/get-user", () => ({ getSessionUser: async () => state.caller }));
 vi.mock("@/lib/auth/mfa/admin", () => ({ findUnmanagedOrgIds: async () => state.unmanaged }));
-vi.mock("@/lib/auth/revoke-sessions", () => ({ revokeUserSessions: vi.fn() }));
+vi.mock("@/lib/auth/revoke-sessions", () => ({ revokeUserSessions: vi.fn(), revokeUserApiKeys: vi.fn() }));
 vi.mock("@/lib/org/get-request-org", () => ({ getRequestOrgId: async () => "org" }));
 vi.mock("@/lib/org/org-members", () => ({ getOrgMemberIds: async () => state.members }));
 vi.mock("@/lib/databases/view-cleanup", () => ({ deletePersonalViewsOf: vi.fn() }));

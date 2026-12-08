@@ -13,6 +13,7 @@ import { secretContext } from "@/lib/crypto-format";
 import { hasGlobalRole, INSTANCE_ADMIN_ONLY_MESSAGE } from "@/lib/auth/rbac";
 import { resolveProviderScope } from "../scope";
 
+import logger from "@/lib/logger";
 /**
  * Constat INJ-24 (audit du 2026-08-19) : cette route relaie `apiBaseUrl`
  * (fourni par l'admin, souvent une passerelle interne type Ollama/vLLM) sans
@@ -227,7 +228,7 @@ export async function POST(request: NextRequest) {
       response: result.text.trim(),
     });
   } catch (err: unknown) {
-    console.error("[admin/ai/providers/test] échec de la requête sortante :", err);
+    logger.error({ err }, "[admin/ai/providers/test] échec de la requête sortante :");
     return NextResponse.json(
       { success: false, error: genericOutboundErrorMessage(err) },
       { status: 200 }

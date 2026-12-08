@@ -4,12 +4,12 @@ import { COMMON_PASSWORDS } from "@/lib/auth/common-passwords";
 
 describe("validateNewPassword", () => {
   it("accepte un mot de passe d'au moins 8 caractères", () => {
-    expect(validateNewPassword("motdepasse1").ok).toBe(true);
+    expect(validateNewPassword("motdepasse1234").ok).toBe(true);
   });
   it("refuse un mot de passe trop court", () => {
     const r = validateNewPassword("court");
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/8/);
+    if (!r.ok) expect(r.error).toMatch(/12/);
   });
   it("refuse une valeur vide ou non-string", () => {
     expect(validateNewPassword("").ok).toBe(false);

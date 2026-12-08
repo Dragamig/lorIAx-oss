@@ -6,6 +6,7 @@ import { aiUsageLogs } from "@/lib/db/schema-ai";
 import { teamMembers } from "@/lib/db/schema";
 import { sql, gte, eq, and, inArray, count } from "drizzle-orm";
 
+import logger from "@/lib/logger";
 function getPeriodStart(period: "daily" | "monthly"): Date {
   const now = new Date();
   if (period === "daily") {
@@ -82,7 +83,7 @@ export async function GET(request: NextRequest) {
       periodStart: periodStart.toISOString(),
     });
   } catch (error) {
-    console.error("Quotas usage GET error:", error);
+    logger.error({ err: error }, "Quotas usage GET error:");
     return NextResponse.json(
       { error: "Erreur lors de la récupération de la consommation" },
       { status: 500 }

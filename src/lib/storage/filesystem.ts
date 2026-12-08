@@ -12,6 +12,13 @@ function assertSafePath(resolvedPath: string): void {
   }
 }
 
+function assertInside(base: string, target: string): void {
+  const rel = path.relative(path.resolve(base), path.resolve(target));
+  if (rel.startsWith("..") || path.isAbsolute(rel)) {
+    throw new Error("Chemin interdit : tentative de traversée de répertoire");
+  }
+}
+
 export function getWorkspacePath(spaceGitRepoPath: string): string {
   const result = path.join(WORKSPACES_PATH, spaceGitRepoPath);
   assertSafePath(result);
@@ -66,6 +73,10 @@ export async function listFiles(
   subPath = ""
 ): Promise<string[]> {
   const dir = path.join(getWorkspacePath(spaceGitRepoPath), subPath);
+  // Un sous-chemin ne doit pas sortir de l'espace de travail (ASVS 5.0 L2, item 40) ;
+  // la levée n'est pas absorbée par le try ci-dessous.
+  assertSafePath(dir);
+  assertInside(getWorkspacePath(spaceGitRepoPath), dir);
   try {
     const entries = await fs.readdir(dir, { withFileTypes: true });
     return entries

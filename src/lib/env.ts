@@ -120,6 +120,9 @@ const baseEnvSchema = z.object({
   CLAMD_TIMEOUT_MS: z.string().optional(),
   CLAMD_MAX_BYTES: z.string().optional(),
 
+  // Jeton facultatif donnant accès au détail de /api/health [OPTIONAL]
+  HEALTH_DETAIL_TOKEN: z.string().optional(),
+
   // Enregistrement audio / Egress [OPTIONAL]
   LIVEKIT_EGRESS_PATH: z.string().default("/recordings"),
 

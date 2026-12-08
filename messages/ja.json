@@ -44,7 +44,7 @@
       "emailLabel": "メールアドレス",
       "emailPlaceholder": "you@organization.com",
       "passwordLabel": "パスワード",
-      "passwordPlaceholder": "8文字以上",
+      "passwordPlaceholder": "12文字以上",
       "submit": "アカウントを作成",
       "submitting": "作成中…",
       "alreadyAccount": "すでにアカウントをお持ちですか？",
@@ -86,7 +86,7 @@
       "requestNew": "新しいリクエストを送信",
       "errors": {
         "passwordMismatch": "パスワードが一致しません",
-        "passwordTooShort": "パスワードは8文字以上である必要があります",
+        "passwordTooShort": "パスワードは12文字以上である必要があります",
         "default": "パスワードのリセットに失敗しました",
         "networkError": "ネットワークエラー"
       }
@@ -100,7 +100,7 @@
       "submit": "保存",
       "submitting": "保存中…",
       "errors": {
-        "passwordTooShort": "パスワードは8文字以上でなければなりません",
+        "passwordTooShort": "パスワードは12文字以上でなければなりません",
         "passwordMismatch": "パスワードが一致しません",
         "default": "エラーが発生しました"
       }

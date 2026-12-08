@@ -14,6 +14,7 @@ import { limitUserRoute } from "@/lib/http/route-rate-limit";
 import { RATE_LIMITS } from "@/lib/rate-limit";
 import { scanUpload } from "@/lib/security/clamav";
 
+import logger from "@/lib/logger";
 const MAX_SIZE = 5 * 1024 * 1024; // 5 Mo
 const PHOTO_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
 const PLAN_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -113,7 +114,7 @@ export async function POST(
   try {
     await uploadFile(key, processed, "image/webp");
   } catch (error) {
-    console.error("S3 upload failed:", error);
+    logger.error({ err: error }, "S3 upload failed:");
     return NextResponse.json(
       { error: "Erreur lors du téléchargement du fichier" },
       { status: 500 }

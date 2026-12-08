@@ -11,6 +11,7 @@ import { checkRateLimitAsync } from "@/lib/rate-limit";
 import { clientIpFromHeaders } from "@/lib/client-ip";
 import type { AutomationRow } from "@/lib/automations/actions/types";
 
+import logger from "@/lib/logger";
 type RouteParams = { params: Promise<{ token: string }> };
 
 // Borne défensive du corps de la requête entrante (endpoint public).
@@ -115,7 +116,7 @@ export async function POST(request: Request, { params }: RouteParams) {
       })
       .where(eq(userDatabaseAutomations.id, automation.id));
   } catch (e) {
-    console.error("[hook] lastReceived non enregistré", e instanceof Error ? e.message : e);
+    logger.error({ err: e }, "[hook] lastReceived non enregistré");
   }
 
   if (!automation.enabled) {

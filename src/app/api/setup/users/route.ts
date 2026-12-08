@@ -64,7 +64,7 @@ export async function POST(request: NextRequest) {
       }
       if (!u.password || u.password.length < 12) {
         errors.push(`Utilisateur ${line} : mot de passe trop court (12 car. min.)`);
-      } else if (!validateNewPassword(u.password).ok) {
+      } else if (!validateNewPassword(u.password, { email: u.email, name: u.name }).ok) {
         errors.push(`Utilisateur ${line} : mot de passe trop courant`);
       }
       if (u.role && !VALID_ROLES.includes(u.role)) {

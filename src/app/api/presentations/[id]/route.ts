@@ -32,6 +32,7 @@ import {
 import { readTemplateDeck } from "@/lib/presentations/templates";
 import { z } from "zod";
 
+import logger from "@/lib/logger";
 /** Plafond de la charge utile sérialisée, aligné sur designs/[id]. */
 const MAX_SIZE_BYTES = 5 * 1024 * 1024; // 5 Mo
 
@@ -74,7 +75,7 @@ async function purgeOldRevisions(id: string): Promise<void> {
       await deleteFile(stale.key);
     }
   } catch (err) {
-    console.error("[presentations/purge] Purge des révisions ignorée :", err);
+    logger.error({ err }, "[presentations/purge] Purge des révisions ignorée :");
   }
 }
 
@@ -96,7 +97,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     try {
       return NextResponse.json({ presentation: row, deck: await readTemplateDeck(row) });
     } catch (err) {
-      console.error("[presentations/GET] Erreur S3 :", err);
+      logger.error({ err }, "[presentations/GET] Erreur S3 :");
       return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });
     }
   }
@@ -126,7 +127,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       deck: stored ?? createEmptyDeck(row.title),
     });
   } catch (err) {
-    console.error("[presentations/GET] Erreur S3 :", err);
+    logger.error({ err }, "[presentations/GET] Erreur S3 :");
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });
   }
 }
@@ -240,7 +241,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
     }
     await deleteFile(currentKey(id));
   } catch (err) {
-    console.error("[presentations/DELETE] Nettoyage S3 incomplet :", err);
+    logger.error({ err }, "[presentations/DELETE] Nettoyage S3 incomplet :");
   }
 
   return NextResponse.json({ ok: true });

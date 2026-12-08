@@ -1,5 +1,6 @@
 import { dispatchRowEvents } from "@/lib/automations/dispatch-row-events";
 
+import logger from "@/lib/logger";
 type Cells = Record<string, unknown>;
 
 /** Événement de ligne d'une écriture de proposition (même forme que le dispatch des routes de lignes). */
@@ -15,7 +16,7 @@ export function dispatchProposalRowEvents(events: RowEvent[]): void {
     try {
       dispatchRowEvents(e);
     } catch (err) {
-      console.error("[ai-proposals] dispatch d'automatisme impossible", err);
+      logger.error({ err }, "[ai-proposals] dispatch d'automatisme impossible");
     }
   }
 }

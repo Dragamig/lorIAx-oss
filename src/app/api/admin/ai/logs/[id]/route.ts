@@ -6,6 +6,7 @@ import { aiUsageLogs } from "@/lib/db/schema-ai";
 import { users, aiProviders } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 
+import logger from "@/lib/logger";
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -53,7 +54,7 @@ export async function GET(
 
     return NextResponse.json(log);
   } catch (error) {
-    console.error("Log detail API error:", error);
+    logger.error({ err: error }, "Log detail API error:");
     return NextResponse.json(
       { error: "Erreur lors de la récupération du log" },
       { status: 500 }

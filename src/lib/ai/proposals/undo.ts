@@ -17,6 +17,7 @@ import { beforeOf, dispatchProposalRowEvents, type RowEvent } from "./row-events
 import { getOwnProposal } from "./store";
 import type { UndoSnapshot } from "./types";
 
+import logger from "@/lib/logger";
 /** Fenêtre d'annulation : 24 h après l'application. */
 export const UNDO_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -112,7 +113,7 @@ async function revert(
 
 function refusalMessage(e: unknown): string {
   if (e instanceof UndoRefusal || e instanceof RowBatchError || e instanceof MediaCellError) return e.message;
-  console.error("[ai-proposals] échec d'annulation", e);
+  logger.error({ err: e }, "[ai-proposals] échec d'annulation");
   return GENERIC_FAILURE;
 }
 

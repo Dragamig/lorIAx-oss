@@ -8,7 +8,7 @@ import { ChatServer } from "./src/lib/chat/chat-server";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { shutdownLogShipping } from "./src/lib/logger";
+import logger, { shutdownLogShipping } from "./src/lib/logger";
 import { INCLUDED_MODULE_IDS } from "./src/lib/modules/registry.generated";
 import { poolOptions } from "./src/lib/db/connection";
 import {
@@ -36,9 +36,9 @@ async function main() {
   const migrationDb = drizzle(migrationPool);
   try {
     await migrate(migrationDb, { migrationsFolder });
-    console.log("✓ Migrations appliquées");
+    logger.info("✓ Migrations appliquées");
   } catch (err) {
-    console.error("✗ Échec des migrations:", err);
+    logger.error({ err }, "✗ Échec des migrations:");
     process.exit(1);
   } finally {
     await migrationPool.end();
@@ -79,10 +79,7 @@ async function main() {
       };
       startRenderWorker();
     } catch (err) {
-      console.warn(
-        "[studiovideo] render-worker indisponible — rendu vidéo désactivé:",
-        err instanceof Error ? err.message : err,
-      );
+      logger.warn({ err }, "[studiovideo] render-worker indisponible : rendu vidéo désactivé:");
     }
   }
 
@@ -90,15 +87,15 @@ async function main() {
   const { Cron } = await import("croner");
   const { sendChatDigests } = await import("./src/lib/chat/chat-notifications");
   new Cron("0 8 * * *", async () => {
-    console.log("[chat-scheduler] Envoi des digests...");
-    await sendChatDigests().catch((err) => console.error("[chat-scheduler] Erreur:", err));
+    logger.info("[chat-scheduler] Envoi des digests...");
+    await sendChatDigests().catch((err) => logger.error({ err }, "[chat-scheduler] Erreur:"));
   });
 
   // Schedule daily message retention purge at 03:00
   const { purgeExpiredMessages } = await import("./src/lib/chat/retention");
   new Cron("0 3 * * *", async () => {
-    console.log("[chat-retention] Purge des messages expirés...");
-    await purgeExpiredMessages().catch((err) => console.error("[chat-retention] Erreur:", err));
+    logger.info("[chat-retention] Purge des messages expirés...");
+    await purgeExpiredMessages().catch((err) => logger.error({ err }, "[chat-retention] Erreur:"));
   });
 
   // Tick automatisations — toutes les minutes. Couvre les déclencheurs planifiés
@@ -119,14 +116,14 @@ async function main() {
 
   // Mailing : réarme les minuteries d'envoi différé perdues au redémarrage.
   const { armTimers: armMailTimers } = await import("./src/lib/mailing/tick");
-  await armMailTimers().catch((err) => console.error("[mailing-arm] Erreur:", err));
+  await armMailTimers().catch((err) => logger.error({ err }, "[mailing-arm] Erreur:"));
 
   // Indexation automatique de la KB d'aide : une passe différée après le boot
   // (fiches livrées par un déploiement), puis chaque nuit à 03:30. Idempotent
   // par hash de contenu. Désactivable : KB_INDEX_SCHEDULE=off.
   const { runKbIndexJob, isKbIndexScheduleDisabled } = await import("./src/lib/kb/kb-scheduler");
   if (isKbIndexScheduleDisabled()) {
-    console.log("[kb-index] Planification désactivée (KB_INDEX_SCHEDULE=off)");
+    logger.info("[kb-index] Planification désactivée (KB_INDEX_SCHEDULE=off)");
   } else {
     setTimeout(() => {
       void runKbIndexJob();
@@ -141,7 +138,7 @@ async function main() {
   // MEDIA_USAGE_SWEEP=off.
   const { runMediaUsageSweepJob, isMediaUsageSweepDisabled } = await import("./src/lib/media/usage-sweep");
   if (isMediaUsageSweepDisabled()) {
-    console.log("[media-usages] Balayage désactivé (MEDIA_USAGE_SWEEP=off)");
+    logger.info("[media-usages] Balayage désactivé (MEDIA_USAGE_SWEEP=off)");
   } else {
     new Cron("*/2 * * * *", () => runMediaUsageSweepJob());
     // Réconciliation quotidienne (B54) : retire les usages `content` dont la cible a disparu.
@@ -153,7 +150,7 @@ async function main() {
   // Désactivable : MEDIA_PURGE_DISABLED=1 (ou MEDIA_USAGE_SWEEP=off).
   const { runMediaPurgeJob, isMediaPurgeDisabled } = await import("./src/lib/media/purge-job");
   if (isMediaPurgeDisabled()) {
-    console.log("[media-purge] Purge planifiée désactivée (MEDIA_PURGE_DISABLED / MEDIA_USAGE_SWEEP=off)");
+    logger.info("[media-purge] Purge planifiée désactivée (MEDIA_PURGE_DISABLED / MEDIA_USAGE_SWEEP=off)");
   } else {
     new Cron("0 4 * * *", async () => { await runMediaPurgeJob(); }, { protect: true });
   }
@@ -162,7 +159,7 @@ async function main() {
   // media_texts, prise toutes les 2 minutes, non réentrante. Coupe-circuit : MEDIA_INDEX_DISABLED=1.
   const { runMediaIndexJob, isMediaIndexDisabled } = await import("./src/lib/media/ai/index-job");
   if (isMediaIndexDisabled()) {
-    console.log("[media-index] Indexation IA des médias désactivée (MEDIA_INDEX_DISABLED=1)");
+    logger.info("[media-index] Indexation IA des médias désactivée (MEDIA_INDEX_DISABLED=1)");
   } else {
     new Cron("*/2 * * * *", async () => { await runMediaIndexJob(); }, { protect: true });
   }
@@ -171,7 +168,7 @@ async function main() {
   // Désactivable : ROW_HISTORY_PURGE=off.
   const { runRowHistoryPurgeJob, isRowHistoryPurgeDisabled } = await import("./src/lib/databases/row-history-purge");
   if (isRowHistoryPurgeDisabled()) {
-    console.log("[row-history] Purge désactivée (ROW_HISTORY_PURGE=off)");
+    logger.info("[row-history] Purge désactivée (ROW_HISTORY_PURGE=off)");
   } else {
     new Cron("15 3 * * *", () => runRowHistoryPurgeJob(), { protect: true });
   }
@@ -180,7 +177,7 @@ async function main() {
   // Désactivable : AI_CONVERSATIONS_PURGE=off.
   const { runConversationsPurgeJob, isConversationsPurgeDisabled } = await import("./src/lib/ai/cinder/history/purge");
   if (isConversationsPurgeDisabled()) {
-    console.log("[ai-conversations] Purge désactivée (AI_CONVERSATIONS_PURGE=off)");
+    logger.info("[ai-conversations] Purge désactivée (AI_CONVERSATIONS_PURGE=off)");
   } else {
     new Cron("45 3 * * *", () => runConversationsPurgeJob(), { protect: true });
   }
@@ -232,7 +229,7 @@ async function main() {
 
     const originCheck = checkWsOrigin({ headers: req.headers, production: !dev });
     if (!originCheck.ok) {
-      console.warn(`[ws] Upgrade refusé (${originCheck.reason}) sur ${pathname}`);
+      logger.warn({ reason: originCheck.reason, pathname }, "[ws] Upgrade refusé");
       socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
       socket.destroy();
       return;
@@ -240,7 +237,7 @@ async function main() {
 
     const ip = wsClientIp(req.headers, req.socket.remoteAddress) ?? "unknown";
     if (!upgradeLimiter.allow(ip)) {
-      console.warn(`[ws] Débit d'upgrades dépassé pour ${ip}`);
+      logger.warn({ ip }, "[ws] Débit d'upgrades dépassé");
       socket.write("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 60\r\nConnection: close\r\n\r\n");
       socket.destroy();
       return;
@@ -260,9 +257,9 @@ async function main() {
   });
 
   server.listen(port, hostname, () => {
-    console.log(`> LorIAx server ready on http://${hostname}:${port}`);
-    console.log(`> Collaboration WebSocket on ws://${hostname}:${port}/ws/collab`);
-    console.log(`> Mode: ${dev ? "development" : "production"}`);
+    logger.info({ hostname, port }, "LorIAx server ready");
+    logger.info({ hostname, port, path: "/ws/collab" }, "Collaboration WebSocket ready");
+    logger.info({ mode: dev ? "development" : "production" }, "Server mode");
   });
 }
 
@@ -275,6 +272,6 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
 }
 
 main().catch((err) => {
-  console.error("Failed to start server:", err);
+  logger.error({ err }, "Failed to start server:");
   process.exit(1);
 });

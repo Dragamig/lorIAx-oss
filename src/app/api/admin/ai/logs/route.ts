@@ -7,6 +7,7 @@ import { users, aiProviders } from "@/lib/db/schema";
 import { eq, gte, lte, and, count, asc, desc, inArray } from "drizzle-orm";
 import type { AnyColumn } from "drizzle-orm";
 
+import logger from "@/lib/logger";
 type AiUsageType = (typeof aiUsageTypeEnum.enumValues)[number];
 type AiLogStatus = (typeof aiLogStatusEnum.enumValues)[number];
 
@@ -139,7 +140,7 @@ export async function GET(request: NextRequest) {
       totalPages: Math.ceil(total / limit),
     });
   } catch (error) {
-    console.error("Logs API error:", error);
+    logger.error({ err: error }, "Logs API error:");
     return NextResponse.json(
       { error: "Erreur lors de la récupération des logs" },
       { status: 500 }

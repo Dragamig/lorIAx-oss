@@ -13,7 +13,7 @@ interface RateLimitEntry {
   resetAt: number;
 }
 
-interface RateLimitConfig {
+export interface RateLimitConfig {
   /** Maximum number of requests in the window */
   maxRequests: number;
   /** Window duration in milliseconds */

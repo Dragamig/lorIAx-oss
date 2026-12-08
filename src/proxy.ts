@@ -466,6 +466,8 @@ async function addCspHeaders(req: NextRequest, intlResponse?: NextResponse): Pro
 
   requestHeaders.set("Content-Security-Policy", csp);
   requestHeaders.set("x-org-slug", resolveOrgSlug(req));
+  // Chemin complet (locale incluse) pour le callbackUrl des gardes serveur de page.
+  requestHeaders.set("x-pathname", req.nextUrl.pathname + req.nextUrl.search);
 
   const response = NextResponse.next({
     request: { headers: requestHeaders },

@@ -5,6 +5,7 @@ import { signOutAndClearClientData } from "@/lib/offline/clear-client-data";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useTranslations } from "next-intl";
+import { MIN_PASSWORD_LENGTH } from "@/lib/auth/password-constants";
 
 export default function ForcePasswordChangePage() {
   const t = useTranslations("auth.forcePasswordChange");
@@ -17,7 +18,7 @@ export default function ForcePasswordChangePage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (password.length < 8) {
+    if (password.length < MIN_PASSWORD_LENGTH) {
       setError(t("errors.passwordTooShort"));
       return;
     }

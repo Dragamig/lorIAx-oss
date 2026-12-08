@@ -1,6 +1,7 @@
 import type { ExternalProvider, ExternalColumn, ExternalRow } from "../base";
 import { assertPublicHostname } from "@/lib/security/url-validator-server";
 
+import logger from "@/lib/logger";
 const NOTION_API = "https://api.notion.com/v1";
 const NOTION_VERSION = "2022-06-28";
 
@@ -89,7 +90,7 @@ async function notionFetch(
   });
   if (!res.ok) {
     const body = await res.text();
-    console.error('Notion error:', body);
+    logger.error({ err: body }, 'Notion error:');
     throw new Error('Notion API error: ' + res.status);
   }
   return res.json();

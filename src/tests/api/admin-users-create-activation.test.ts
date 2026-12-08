@@ -43,6 +43,18 @@ vi.mock("@/lib/modules/hooks", () => ({
   getHooks: () => ({ usage: { checkUsersLimit: async () => ({ exceeded: false }) } }),
 }));
 const sendEmail = vi.hoisted(() => vi.fn());
+const capState = vi.hoisted(() => ({ full: false }));
+vi.mock("@/lib/org/add-member", async () => {
+  const { organizationMembers } = await import("@/lib/db/schema-org");
+  class OrgFullError extends Error {}
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const addMemberInTx = async (tx: any, a: { orgId: string; userId: string; role: string }) => {
+    if (capState.full) return { ok: false as const, reason: "org-full" as const };
+    await tx.insert(organizationMembers).values({ organizationId: a.orgId, userId: a.userId, role: a.role }).onConflictDoNothing();
+    return { ok: true as const };
+  };
+  return { OrgFullError, resolvePlanCap: async () => null, addMemberInTx, addMemberWithinCap: async () => ({ ok: true as const }) };
+});
 vi.mock("@/lib/email/send", () => ({ sendEmail }));
 vi.mock("@/lib/git/repository", () => ({ initRepository: vi.fn() }));
 vi.mock("@/lib/calendar/auto-provision", () => ({ ensurePersonalCalendar: vi.fn(async () => undefined) }));
@@ -102,5 +114,16 @@ describe("création d'utilisateur par un admin", () => {
     const raw = (body.activationUrl as string).split("token=")[1];
     expect(t.values.token).toBeUndefined();
     expect(t.values.tokenHash).toBe(createHash("sha256").update(raw).digest("hex"));
+  });
+
+  it("plafond d'utilisateurs atteint sous verrou : 403 et aucun courriel d'activation", async () => {
+    capState.full = true;
+    try {
+      const res = await POST(req({ name: "Dan", email: "dan@x.fr" }));
+      expect(res.status).toBe(403);
+      expect(sendEmail).not.toHaveBeenCalled();
+    } finally {
+      capState.full = false;
+    }
   });
 });

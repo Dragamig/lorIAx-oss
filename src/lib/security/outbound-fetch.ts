@@ -7,7 +7,7 @@
 
 import { Agent } from "undici";
 import { validateExternalUrl, isPrivateUrl } from "@/lib/security/url-validator";
-import { resolvePublicAddresses } from "@/lib/security/url-validator-server";
+import { resolvePublicAddresses, resolveNonMetadataAddresses } from "@/lib/security/url-validator-server";
 
 /**
  * Point de passage unique des requêtes sortantes vers une cible que
@@ -156,7 +156,16 @@ async function assertReachableTarget(
   // La résolution DNS anti-rebinding ne sert qu'à confirmer qu'une adresse
   // publique le reste au moment de l'appel : sans intérêt une fois les
   // adresses privées elles-mêmes autorisées.
-  if (allowPrivateTargets) return [];
+  if (allowPrivateTargets) {
+    try {
+      return await resolveNonMetadataAddresses(url);
+    } catch {
+      throw new OutboundRequestError(
+        "private-address",
+        "L'hôte résout vers une adresse de métadonnées cloud",
+      );
+    }
+  }
   try {
     return await resolvePublicAddresses(url);
   } catch {

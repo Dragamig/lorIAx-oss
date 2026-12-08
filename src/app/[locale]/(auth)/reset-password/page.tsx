@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Loader2, CheckCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { MIN_PASSWORD_LENGTH } from "@/lib/auth/password-constants";
 
 function ResetPasswordForm() {
   const t = useTranslations("auth.resetPassword");
@@ -33,7 +34,7 @@ function ResetPasswordForm() {
       return;
     }
 
-    if (password.length < 8) {
+    if (password.length < MIN_PASSWORD_LENGTH) {
       setError(t("errors.passwordTooShort"));
       return;
     }
@@ -109,7 +110,7 @@ function ResetPasswordForm() {
               required
               autoFocus
               placeholder={t("passwordPlaceholder")}
-              minLength={8}
+              minLength={MIN_PASSWORD_LENGTH}
             />
           </div>
 
@@ -122,7 +123,7 @@ function ResetPasswordForm() {
               onChange={(e) => setConfirm(e.target.value)}
               required
               placeholder={t("confirmPlaceholder")}
-              minLength={8}
+              minLength={MIN_PASSWORD_LENGTH}
             />
           </div>
 

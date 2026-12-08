@@ -4,6 +4,7 @@ import { requireCrm } from "@/lib/crm/access";
 import { retryFailed } from "@/lib/mailing/retry";
 import { getVisibleMail } from "@/lib/mailing/threads";
 
+import logger from "@/lib/logger";
 const notFound = () => NextResponse.json({ error: "Introuvable" }, { status: 404 });
 const fail = (status: number, code: string, error: string, extra: Record<string, unknown> = {}) =>
   NextResponse.json({ error, code, ...extra }, { status });
@@ -33,7 +34,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: "Quota d'envoi atteint", code: result.code, limit: result.limit }, { status: 429 });
     default: {
       const unhandled: never = result;
-      console.error("[mail/retry] raison de réessai inconnue", unhandled);
+      logger.error({ err: unhandled }, "[mail/retry] raison de réessai inconnue");
       return fail(500, "internal", "Erreur interne");
     }
   }

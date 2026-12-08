@@ -14,9 +14,20 @@ vi.mock("@/lib/db", () => {
     insert: vi.fn(() => self),
     values: vi.fn(() => self),
     onConflictDoNothing: vi.fn(async () => undefined),
+    transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(self),
     returning: vi.fn(async () => [{ id: "new", email: "n@x.t", name: "N", globalRole: "user", avatarUrl: null }]),
   };
   return { db: self };
+});
+vi.mock("@/lib/org/add-member", async () => {
+  const { organizationMembers } = await import("@/lib/db/schema-org");
+  class OrgFullError extends Error {}
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const addMemberInTx = async (tx: any, a: { orgId: string; userId: string; role: string }) => {
+    await tx.insert(organizationMembers).values({ organizationId: a.orgId, userId: a.userId, role: a.role }).onConflictDoNothing();
+    return { ok: true as const };
+  };
+  return { OrgFullError, addMemberInTx, resolvePlanCap: async () => null, addMemberWithinCap: async () => ({ ok: true as const }) };
 });
 vi.mock("@/lib/git/repository", () => ({ initRepository: vi.fn() }));
 vi.mock("@/lib/calendar/auto-provision", () => ({ ensurePersonalCalendar: vi.fn(async () => {}) }));

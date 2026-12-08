@@ -174,7 +174,7 @@ export class ChatServer {
     // Instant pris AVANT la vérification : une révocation survenue pendant les
     // lectures de base est ainsi postérieure à `connectedAt` (I1).
     const startedAt = Date.now();
-    const user = await verifyWsToken(token);
+    const user = await verifyWsToken(token, "chat");
     if (!user) {
       ws.close(4003, "Unauthorized");
       return;

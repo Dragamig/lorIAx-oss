@@ -44,7 +44,7 @@
       "emailLabel": "Chomlec'h postel",
       "emailPlaceholder": "den@strollad.bzh",
       "passwordLabel": "Ger-tremen",
-      "passwordPlaceholder": "8 arouezenn da vihanañ",
+      "passwordPlaceholder": "12 arouezenn da vihanañ",
       "submit": "Krouiñ ma c'hont",
       "submitting": "Krouiñ…",
       "alreadyAccount": "Ur gont hoc'h eus endeo ?",
@@ -86,7 +86,7 @@
       "requestNew": "Ober ur goulenn nevez",
       "errors": {
         "passwordMismatch": "N'int ket par ar gerioù-tremen",
-        "passwordTooShort": "Ret eo d'ar ger-tremen bezañ 8 arouezenn da vihanañ",
+        "passwordTooShort": "Ret eo d'ar ger-tremen bezañ 12 arouezenn da vihanañ",
         "default": "Fazi e-pad adderaouekaat ar ger-tremen",
         "networkError": "Fazi rouedad"
       }
@@ -100,7 +100,7 @@
       "submit": "Enrollañ",
       "submitting": "Enrollañ…",
       "errors": {
-        "passwordTooShort": "Ret eo d'ar ger-tremen bezañ 8 arouezenn da vihanañ",
+        "passwordTooShort": "Ret eo d'ar ger-tremen bezañ 12 arouezenn da vihanañ",
         "passwordMismatch": "N'int ket par ar gerioù-tremen",
         "default": "C'hoarvezet ez eus bet ur fazi"
       }

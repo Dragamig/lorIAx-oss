@@ -14,6 +14,7 @@ import {
   getRequestedDocumentId,
 } from "@/lib/auth/canvas-access";
 
+import logger from "@/lib/logger";
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_SIZE_BYTES = 5 * 1024 * 1024; // 5 Mo
 const designSchema = z.record(z.string().max(200), z.unknown());
@@ -75,7 +76,7 @@ export async function GET(
     if (code === "NoSuchKey" || code === "NotFound") {
       return NextResponse.json({}, { status: 200 });
     }
-    console.error("[designs/GET] Erreur S3 :", err);
+    logger.error({ err }, "[designs/GET] Erreur S3 :");
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });
   }
 }
@@ -141,7 +142,7 @@ export async function PUT(
     await uploadFile(key, Buffer.from(serialized), "application/json");
     return NextResponse.json({ ok: true }, { status: 200 });
   } catch (err) {
-    console.error("[designs/PUT] Erreur S3 :", err);
+    logger.error({ err }, "[designs/PUT] Erreur S3 :");
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });
   }
 }

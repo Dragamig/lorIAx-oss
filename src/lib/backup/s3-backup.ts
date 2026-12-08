@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { decrypt } from "@/lib/crypto";
 import { z } from "zod";
 
+import logger from "@/lib/logger";
 export interface BackupS3Config {
   s3BackupEndpoint: string;
   s3BackupPort: string;
@@ -53,7 +54,7 @@ export async function createBackupS3Client(): Promise<{ client: S3Client; bucket
     try {
       secretKey = decrypt(secretKey, settingSecretContext("backup_s3", "s3BackupSecretKey"));
     } catch (err) {
-      console.error('Failed to decrypt backup S3 secret');
+      logger.error('Failed to decrypt backup S3 secret');
       return null;
     }
   }

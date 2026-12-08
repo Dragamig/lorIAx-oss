@@ -84,7 +84,7 @@ export async function POST(
     action: "create",
     entityType: "share",
     entityId: share.id,
-    metadata: { documentId: id, token },
+    metadata: { documentId: id, shareId: share.id },
   });
 
   // Dispatch webhook
@@ -95,7 +95,7 @@ export async function POST(
     // événements portant CET espace, et un événement sans espace n'en concerne
     // aucun. Sans ce champ, un abonnement par espace ne verrait jamais les
     // partages. L'espace est ici déjà chargé, il n'y a rien à relire.
-    { documentId: id, spaceId: doc.spaceId, shareId: share.id, token },
+    { documentId: id, spaceId: doc.spaceId, shareId: share.id },
     user.id,
     // Organisation de l'événement : celle de l'espace qui porte le document.
     space.organizationId

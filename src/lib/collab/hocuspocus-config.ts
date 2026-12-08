@@ -76,7 +76,7 @@ export function createHocuspocusServer(): Hocuspocus {
 
       // Instant pris AVANT la vérification (I1) : une révocation pendant les lectures est postérieure à `connectedAt`.
       const authStartedAt = Date.now();
-      const user = await verifyWsToken(data.token);
+      const user = await verifyWsToken(data.token, "collab");
       if (!user) {
         logger.warn({ documentName: data.documentName }, "[collab] JWT verification failed — Non autorisé");
         throw authFailure("Non autorisé");

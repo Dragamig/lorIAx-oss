@@ -14,6 +14,7 @@
  *   - Max 100 exécutions / org / heure (vérifié via COUNT en fenêtre glissante)
  */
 import { randomUUID } from "node:crypto";
+import { safeAssign, safeSet } from "@/lib/security/safe-keys";
 import { db } from "@/lib/db";
 import { snapshotTriggerContext } from "@/lib/automations/replay-context";
 import { eq, and, or, gte, count, desc, sql } from "drizzle-orm";
@@ -433,9 +434,9 @@ async function walkGraph(
       const res = run
         ? await run((node.actionConfig ?? {}) as Record<string, unknown>, automation, payload)
         : undefined;
-      if (res) Object.assign(merged, res);
+      if (res) safeAssign(merged, res as Record<string, unknown>);
       // Stocke le résultat sous la variable nommée pour les étapes suivantes.
-      if (node.storeAs && res) variables[node.storeAs] = res;
+      if (node.storeAs && res) safeSet(variables, node.storeAs, res);
       nodeResults.push({ id: node.id, kind: "action", actionType: node.actionType, status: "success" });
       steps.push({
         nodeId: node.id, kind: "action", actionType: node.actionType,
@@ -452,7 +453,7 @@ async function walkGraph(
       if (node.continueOnError === true) {
         softErrors.push(message);
         // Sortie de l'étape = null pour les suivantes.
-        if (node.storeAs) variables[node.storeAs] = null;
+        if (node.storeAs) safeSet(variables, node.storeAs, null);
       } else {
         error = err instanceof Error ? err : new Error(message);
         break;

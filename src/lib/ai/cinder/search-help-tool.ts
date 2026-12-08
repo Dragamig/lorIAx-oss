@@ -4,6 +4,7 @@ import { searchKb } from "@/lib/kb/kb";
 import { sanitizeRagContent } from "@/lib/ai/sanitize-content";
 import { evaluateDocGate } from "./doc-gate";
 
+import logger from "@/lib/logger";
 const SEARCH_HELP_LIMIT = 5;
 
 const NO_RELEVANT_DOCS_NOTE =
@@ -34,7 +35,7 @@ export function createSearchHelpTool(userId: string) {
           })),
         };
       } catch (err) {
-        console.error("[Cinder] search_help error:", err);
+        logger.error({ err }, "[Cinder] search_help error:");
         return { results: [], error: "Recherche indisponible" };
       }
     },

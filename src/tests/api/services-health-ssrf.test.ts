@@ -35,6 +35,7 @@ vi.mock("@/lib/security/url-validator-server", async (orig) => ({
   ...(await orig<typeof import("@/lib/security/url-validator-server")>()),
   resolvePublicAddresses: h.resolve,
   assertPublicHostname: h.resolve,
+  resolveNonMetadataAddresses: h.resolve,
 }));
 
 import { GET } from "@/app/api/admin/services/health/route";

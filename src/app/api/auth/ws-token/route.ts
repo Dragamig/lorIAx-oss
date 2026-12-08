@@ -23,7 +23,10 @@ function accountUnusableReason(state: AccountState | null, via: AccountVia) {
  * cloisonnement multi-tenant de la collaboration temps réel. Elle n'est jamais
  * déclarée par le client.
  */
-export async function GET() {
+export async function GET(request: Request) {
+  // Usage du jeton (clé et audience distinctes). Sans paramètre : collab (anciens clients).
+  const audParam = new URL(request.url).searchParams.get("aud");
+  const audience = audParam === "chat" ? "chat" : "collab";
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
@@ -59,7 +62,7 @@ export async function GET() {
   }
 
   try {
-    const token = await signWsToken(user, { orgId, expiresIn: "60s" });
+    const token = await signWsToken(user, { orgId, expiresIn: "60s", audience });
     if (!token) return NextResponse.json({ error: "Session à renouveler" }, { status: 401 });
     return NextResponse.json({ token });
   } catch {

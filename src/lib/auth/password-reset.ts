@@ -6,7 +6,7 @@ import { passwordResetTokens } from "@/lib/db/schema";
 import { sendEmail } from "@/lib/email/send";
 import { passwordResetEmail } from "@/lib/email/templates/password-reset";
 
-export const RESET_TOKEN_EXPIRY_MINUTES = 60;
+export const RESET_TOKEN_EXPIRY_MINUTES = 15;
 export const ACTIVATION_TOKEN_EXPIRY_MINUTES = 24 * 60;
 
 /**

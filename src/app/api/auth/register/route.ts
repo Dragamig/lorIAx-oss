@@ -1,8 +1,8 @@
-import { validateNewPassword } from "@/lib/auth/password-policy";
+import { MIN_PASSWORD_LENGTH, validateNewPassword } from "@/lib/auth/password-policy";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { users, spaces } from "@/lib/db/schema";
-import { organizationMembers } from "@/lib/db/schema-org";
+import { addMemberInTx, resolvePlanCap, OrgFullError } from "@/lib/org/add-member";
 import { eq } from "drizzle-orm";
 import { hashPassword, verifyPassword } from "@/lib/auth/password-hash";
 import { personalSpaceSlug } from "@/lib/spaces/personal-slug";
@@ -104,7 +104,7 @@ const REGISTRATION_CLOSED_BODY = {
 const registerSchema = z.object({
   name: z.string().min(2, "Le nom doit faire au moins 2 caracteres"),
   email: z.string().email("Email invalide"),
-  password: z.string().min(8, "Le mot de passe doit faire au moins 8 caracteres"),
+  password: z.string().min(MIN_PASSWORD_LENGTH, `Le mot de passe doit faire au moins ${MIN_PASSWORD_LENGTH} caractères`),
 });
 
 export async function POST(request: Request) {
@@ -141,11 +141,11 @@ export async function POST(request: Request) {
     }
 
     const { name, password } = parsed.data;
-    const passwordCheck = validateNewPassword(password);
+    const email = parsed.data.email.toLowerCase().trim();
+    const passwordCheck = validateNewPassword(password, { email, name });
     if (!passwordCheck.ok) {
       return NextResponse.json({ error: passwordCheck.error }, { status: 400 });
     }
-    const email = parsed.data.email.toLowerCase().trim();
 
     // Palier par adresse électronique : toujours actif, y compris sans adresse
     // IP exploitable. Consommé AVANT la lecture en base, pour que le quota borne
@@ -231,6 +231,7 @@ export async function POST(request: Request) {
     // rien. Un échec de l'un ne laisse ni compte orphelin ni appartenance seule.
     let user: { id: string };
     try {
+    const planCap = await resolvePlanCap(orgId);
     user = await db.transaction(async (tx) => {
       const [created] = await tx
         .insert(users)
@@ -239,10 +240,8 @@ export async function POST(request: Request) {
 
       // Rattacher l'utilisateur à son organisation d'accueil (cloisonnement
       // multi-tenant : sans cette ligne, il serait exclu d'une org isolée).
-      await tx
-        .insert(organizationMembers)
-        .values({ organizationId: orgId, userId: created.id, role: "member" })
-        .onConflictDoNothing();
+      const added = await addMemberInTx(tx, { orgId, userId: created.id, role: "member", planCap });
+      if (!added.ok) throw new OrgFullError();
 
       await tx.insert(spaces).values({
         name: `Espace de ${name}`,
@@ -256,6 +255,10 @@ export async function POST(request: Request) {
       return created;
     });
     } catch (err: unknown) {
+      if (err instanceof OrgFullError) {
+        // Même refus que le contrôle de quota en amont (indépendant de l'adresse).
+        return NextResponse.json({ error: err.message }, { status: 403 });
+      }
       // Course sur l'adresse entre le contrôle et l'insertion : réponse
       // uniforme, comme /register-org, plutôt qu'une 500.
       const message = err instanceof Error ? err.message : "";

@@ -44,6 +44,16 @@ describe("resolveApiKey : rappel de refus", () => {
     expect(await resolveApiKey("lrx_x", cb)).toBeNull();
     expect(cb).toHaveBeenCalledWith("expired", "u1");
   });
+  it("clé créée avant tokenInvalidatedAt : refusée (item 53)", async () => {
+    rows.value = [{ ...base, createdAt: new Date(Date.now() - 60_000), tokenInvalidatedAt: new Date() }];
+    expect(await resolveApiKey("lrx_x", cb)).toBeNull();
+    expect(cb).toHaveBeenCalledWith("revoked", "u1");
+  });
+  it("clé créée après tokenInvalidatedAt : acceptée (item 53)", async () => {
+    rows.value = [{ ...base, createdAt: new Date(), tokenInvalidatedAt: new Date(Date.now() - 60_000) }];
+    expect(await resolveApiKey("lrx_x", cb)).not.toBeNull();
+    expect(cb).not.toHaveBeenCalled();
+  });
   it("compte suspendu", async () => {
     rows.value = [{ ...base, suspendedAt: new Date() }];
     expect(await resolveApiKey("lrx_x", cb)).toBeNull();

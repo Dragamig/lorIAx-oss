@@ -27,8 +27,10 @@ export async function register() {
       const existing = new Set((result.rows as { table_name: string }[]).map((r) => r.table_name));
       const missing = REQUIRED_TABLES.filter((t) => !existing.has(t));
       if (missing.length > 0) {
-        console.warn(
-          `[migrations] Tables manquantes : ${missing.join(", ")}. Lancez : npm run db:migrate`
+        const { default: logger } = await import("@/lib/logger");
+        logger.warn(
+          { missing },
+          "[migrations] Tables manquantes, lancer : npm run db:migrate",
         );
       }
     } catch {

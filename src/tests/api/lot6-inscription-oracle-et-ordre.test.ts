@@ -58,6 +58,16 @@ vi.mock("@/lib/db", () => {
 
 const initRepository = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("@/lib/auth/registration-policy", () => ({ getRegistrationRefusal: async () => null }));
+vi.mock("@/lib/org/add-member", async () => {
+  const { organizationMembers } = await import("@/lib/db/schema-org");
+  class OrgFullError extends Error {}
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const addMemberInTx = async (tx: any, a: { orgId: string; userId: string; role: string }) => {
+    await tx.insert(organizationMembers).values({ organizationId: a.orgId, userId: a.userId, role: a.role }).onConflictDoNothing();
+    return { ok: true as const };
+  };
+  return { OrgFullError, resolvePlanCap: async () => null, addMemberInTx, addMemberWithinCap: async () => ({ ok: true as const }) };
+});
 vi.mock("@/lib/git/repository", () => ({ initRepository }));
 
 const ensurePersonalCalendar = vi.hoisted(() => vi.fn(async () => {}));

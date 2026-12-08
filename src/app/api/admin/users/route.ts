@@ -3,7 +3,7 @@ import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { users, spaces } from "@/lib/db/schema";
-import { organizationMembers } from "@/lib/db/schema-org";
+import { addMemberInTx, resolvePlanCap, OrgFullError } from "@/lib/org/add-member";
 import { eq, inArray, sql } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/get-user";
 import { hasGlobalRole } from "@/lib/auth/rbac";
@@ -161,6 +161,7 @@ export async function POST(request: NextRequest) {
     // transaction. Si l'une échoue (ex. collision de slug), tout est annulé —
     // évite les comptes « fantômes » insérés sans espace qui bloqueraient ensuite
     // la recréation avec le même email.
+    const planCap = await resolvePlanCap(orgId);
     const { created, gitRepoPath } = await db.transaction(async (tx) => {
       const [u] = await tx
         .insert(users)
@@ -175,10 +176,8 @@ export async function POST(request: NextRequest) {
 
       // Rattacher le compte à l'organisation du sous-domaine courant (résolue
       // plus haut). Sans cela, l'utilisateur serait exclu d'une org isolée.
-      await tx
-        .insert(organizationMembers)
-        .values({ organizationId: orgId, userId: u.id, role: "member" })
-        .onConflictDoNothing();
+      const added = await addMemberInTx(tx, { orgId, userId: u.id, role: "member", planCap });
+      if (!added.ok) throw new OrgFullError();
 
       // Espace personnel (comme à l'inscription). Le slug doit être unique : un
       // espace archivé d'un compte supprimé de même nom occupe déjà
@@ -241,6 +240,9 @@ export async function POST(request: NextRequest) {
       { status: 201 },
     );
   } catch (error) {
+    if (error instanceof OrgFullError) {
+      return NextResponse.json({ error: error.message }, { status: 403 });
+    }
     logger.error({ err: error }, "[admin/users] Erreur création utilisateur");
     return NextResponse.json({ error: "Erreur serveur lors de la création" }, { status: 500 });
   }
@@ -391,6 +393,8 @@ export async function PATCH(request: NextRequest) {
   // H10 : un changement de rôle global coupe les sessions en cours de la cible.
   if (updates.globalRole) {
     await revokeUserSessions(id);
+    // Les clés d'API gardent sinon les capacités de l'ancien rôle (item 53).
+    await revokeUserApiKeys(id);
   }
 
   return NextResponse.json({ success: true });

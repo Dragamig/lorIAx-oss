@@ -5,16 +5,7 @@ import { systemSettings } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import logger from "@/lib/logger";
 import { decrypt } from "@/lib/crypto";
-
-/**
- * Escape special characters in an LDAP filter value per RFC 4515.
- * Characters: \ * ( ) NUL → backslash + 2-digit hex code.
- */
-function escapeLdapFilter(value: string): string {
-  return value.replace(/[\\*()\x00]/g, (c) =>
-    "\\" + c.charCodeAt(0).toString(16).padStart(2, "0")
-  );
-}
+import { buildLdapFilter } from "./ldap-filter";
 
 export interface LdapConfig {
   ldapEnabled: boolean;
@@ -75,6 +66,9 @@ export async function getLdapConfig(): Promise<LdapConfig> {
  * Create an LDAP client. Caller is responsible for calling client.destroy().
  */
 function createClient(config: LdapConfig): ldap.Client {
+  if (config.ldapRejectUnauthorized === false) {
+    logger.warn("LDAP : la vérification du certificat TLS est désactivée (ldapRejectUnauthorized = false)");
+  }
   return ldap.createClient({
     url: config.ldapUrl,
     tlsOptions: {
@@ -150,7 +144,11 @@ export async function ldapAuthenticate(
     await bindAsync(client, config.ldapBindDn, config.ldapBindPassword);
 
     // Step 2: Search for user (email escaped per RFC 4515)
-    const filter = config.ldapSearchFilter.replace("{{email}}", escapeLdapFilter(email));
+    const filter = buildLdapFilter(config.ldapSearchFilter, email);
+    if (!filter) {
+      logger.error("Filtre de recherche LDAP sans {{email}} : authentification LDAP refusée");
+      return null;
+    }
     const entries = await searchAsync(client, config.ldapBaseDn, {
       filter,
       scope: "sub",

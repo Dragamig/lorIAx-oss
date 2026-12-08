@@ -43,6 +43,7 @@ import { isModuleActive } from "@/lib/modules/enablement";
 import { searchMedia } from "@/lib/media/search";
 import { searchMediaContent, type MediaContentHit } from "@/lib/media/ai/content-search";
 import { limitUserRoute } from "@/lib/http/route-rate-limit";
+import { escapeLike } from "@/lib/databases/like-escape";
 import { RATE_LIMITS } from "@/lib/rate-limit";
 
 /** Limite par défaut si absente ou invalide. */
@@ -141,7 +142,7 @@ export async function GET(request: NextRequest) {
     ? sql`1=1`
     : sql`(d.classification != 'secret' OR d.created_by = ${user.id})`;
 
-  const pattern = `%${q}%`;
+  const pattern = `%${escapeLike(q)}%`;
 
   // ─── Chaque passe alimente sa propre liste, ordonnée selon son propre
   // critère de pertinence. La déduplication ne se fait qu'à l'intérieur
@@ -344,7 +345,7 @@ export async function GET(request: NextRequest) {
   // ─── Recherche dans les événements calendrier ──────────────────────────
   const eventList: SearchResultItem[] = [];
   try {
-    const eventPattern = `%${q}%`;
+    const eventPattern = `%${escapeLike(q)}%`;
 
     // Cloisonnement : ne garder que les calendriers rattachables à
     // l'organisation courante. Trois rattachements possibles, aucune branche

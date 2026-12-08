@@ -60,7 +60,9 @@ export function AppSidebar() {
   const pathname = usePathname();
   const [spaces, setSpaces] = useState<SpaceItem[]>([]);
   const spacesRef = useRef<SpaceItem[]>([]);
-  spacesRef.current = spaces;
+  useEffect(() => {
+    spacesRef.current = spaces;
+  }, [spaces]);
   const [activeSpace, setActiveSpace] = useState<string | null>(null);
   // Vrai quand l'espace actif vient d'une URL /s/[slug] ou du sélecteur (pas du défaut initial).
   const explicitSpaceRef = useRef(false);

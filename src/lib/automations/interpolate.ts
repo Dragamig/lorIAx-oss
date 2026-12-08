@@ -26,6 +26,8 @@
  * valeurs absentes deviennent une chaîne vide.
  */
 
+import { isForbiddenKey } from "@/lib/security/safe-keys";
+
 /** Source du motif d'un placeholder : chemins pointés, tirets (uuid) et signe + (today+N). */
 export const PLACEHOLDER_PATTERN = "\\{\\{\\s*([\\w.+-]+)\\s*\\}\\}";
 
@@ -87,6 +89,7 @@ function resolvePath(root: unknown, path: string): unknown {
   let cur = root;
   for (const key of path.split(".")) {
     if (cur == null || typeof cur !== "object") return undefined;
+    if (isForbiddenKey(key) || !Object.prototype.hasOwnProperty.call(cur, key)) return undefined;
     cur = (cur as Record<string, unknown>)[key];
   }
   return cur;

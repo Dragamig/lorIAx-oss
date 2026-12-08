@@ -1,5 +1,5 @@
 import { promises as dns } from "dns";
-import { isIPv4, isPrivateUrl } from "@/lib/security/url-validator";
+import { isIPv4, isMetadataAddress, isPrivateUrl } from "@/lib/security/url-validator";
 
 /**
  * Anti DNS rebinding — résout le hostname et vérifie que toutes les IPs renvoyées
@@ -48,4 +48,30 @@ export async function resolvePublicAddresses(
 /** Variante sans valeur de retour : lève si l'hôte résout vers une adresse privée. */
 export async function assertPublicHostname(url: URL): Promise<void> {
   await resolvePublicAddresses(url);
+}
+
+/**
+ * Variante pour les cibles privées autorisées (fournisseur d'IA local) : les
+ * adresses internes passent, mais un nom d'hôte qui résout vers un service de
+ * métadonnées cloud ou un lien local est refusé. Une résolution en échec est un
+ * refus (fail closed) : sinon un DNS qui échoue une fois puis répond vers les
+ * métadonnées contournerait le contrôle. Les adresses validées sont rendues
+ * pour que la connexion soit épinglée dessus.
+ */
+export async function resolveNonMetadataAddresses(
+  url: URL,
+): Promise<{ address: string; family: number }[]> {
+  const hostname = url.hostname;
+  if (isIPv4(hostname) || hostname.startsWith("[")) return [];
+  let addresses: { address: string; family: number }[];
+  try {
+    addresses = await dns.lookup(hostname, { all: true });
+  } catch {
+    throw new Error("Résolution DNS impossible");
+  }
+  if (addresses.length === 0) throw new Error("Résolution DNS vide");
+  if (addresses.some((a) => isMetadataAddress(a.address))) {
+    throw new Error("URL résolue vers une adresse de métadonnées cloud");
+  }
+  return addresses;
 }

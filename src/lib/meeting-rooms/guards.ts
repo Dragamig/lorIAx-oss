@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { isMeetingRoomsEnabled } from "./feature-flag";
 import { getModuleScopeOrgId } from "@/lib/modules/org-context";
 
+import logger from "@/lib/logger";
 /**
  * Renvoie un 404 si le module Salles de réunion est désactivé.
  * Les routes API doivent appeler cette fonction en premier afin que
@@ -18,7 +19,7 @@ export async function guardMeetingRoomsEnabled(): Promise<NextResponse | null> {
     }
     return null;
   } catch (error) {
-    console.error('Feature flag check failed', error);
+    logger.error({ err: error }, 'Feature flag check failed');
     return NextResponse.json({ error: 'Service unavailable' }, { status: 503 });
   }
 }

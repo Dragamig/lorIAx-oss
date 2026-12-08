@@ -63,7 +63,7 @@ export function useChatWs({ onMessage, onTyping }: UseChatWsOptions) {
       // Obtenir un jeton JWT court-vécu pour l'auth WebSocket
       let res: Response;
       try {
-        res = await fetch("/api/auth/ws-token");
+        res = await fetch("/api/auth/ws-token?aud=chat");
       } catch {
         scheduleReconnect();
         return;

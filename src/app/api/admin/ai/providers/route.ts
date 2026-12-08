@@ -168,6 +168,12 @@ export async function POST(request: NextRequest) {
   const urlRefus = rejectInvalidBaseUrl(apiBaseUrl);
   if (urlRefus) return urlRefus;
 
+  // `locality: local` ouvre les adresses privées aux appels sortants
+  // (embeddings, reclassement) : réglage d'instance, jamais d'un admin d'organisation.
+  if (locality === "local" && !canCrossOrgBoundary(user.globalRole as UserRole)) {
+    return NextResponse.json({ error: INSTANCE_ADMIN_ONLY_MESSAGE }, { status: 403 });
+  }
+
   /**
    * Portée instance à la création (`scope: "instance"`).
    *
@@ -210,7 +216,25 @@ export async function POST(request: NextRequest) {
       // Le tenant du fournisseur vient de la requête, jamais du corps.
       organizationId,
     })
-    .returning();
+    // Projection explicite : jamais `apiKeyEnc` dans la réponse.
+    .returning({
+      id: aiProviders.id,
+      name: aiProviders.name,
+      displayName: aiProviders.displayName,
+      apiBaseUrl: aiProviders.apiBaseUrl,
+      defaultModel: aiProviders.defaultModel,
+      isEnabled: aiProviders.isEnabled,
+      isDefault: aiProviders.isDefault,
+      config: aiProviders.config,
+      connectorType: aiProviders.connectorType,
+      pricing: aiProviders.pricing,
+      icon: aiProviders.icon,
+      color: aiProviders.color,
+      locality: aiProviders.locality,
+      organizationId: aiProviders.organizationId,
+      createdAt: aiProviders.createdAt,
+      updatedAt: aiProviders.updatedAt,
+    });
 
   if (locality === "local") {
     auditSecurity("ai_provider_locality_changed", {
@@ -245,6 +269,30 @@ export async function PATCH(request: NextRequest) {
 
   const scope = await resolveProviderScope(user, id, true);
   if (!scope.ok) return scope.response;
+
+  // Un fournisseur `local` ouvre les adresses privées : un admin d'organisation ne
+  // peut modifier ni son adresse de base ni sa nature (seulement un super_admin).
+  if (
+    !canCrossOrgBoundary(user.globalRole as UserRole) &&
+    (updates.apiBaseUrl !== undefined || updates.locality !== undefined)
+  ) {
+    const [existing] = await db
+      .select({ locality: aiProviders.locality, apiBaseUrl: aiProviders.apiBaseUrl })
+      .from(aiProviders)
+      .where(eq(aiProviders.id, id))
+      .limit(1);
+    // Passer à `local` est réservé ; renvoyer `local` sur un fournisseur déjà local n'est pas un changement.
+    if (updates.locality === "local" && existing?.locality !== "local") {
+      return NextResponse.json({ error: INSTANCE_ADMIN_ONLY_MESSAGE }, { status: 403 });
+    }
+    if (
+      existing?.locality === "local" &&
+      ((updates.apiBaseUrl !== undefined && (updates.apiBaseUrl || null) !== existing.apiBaseUrl) ||
+        (updates.locality !== undefined && updates.locality !== existing.locality))
+    ) {
+      return NextResponse.json({ error: INSTANCE_ADMIN_ONLY_MESSAGE }, { status: 403 });
+    }
+  }
 
   // Changement de nature : il ouvre (ou ferme) l'accès aux documents
   // confidentiels, donc il est journalisé avec l'ancienne et la nouvelle valeur.

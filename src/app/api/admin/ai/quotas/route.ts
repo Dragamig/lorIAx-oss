@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { parseJson } from "@/lib/api/parse-json";
 import { z } from "zod";
 
+import logger from "@/lib/logger";
 const quotaNumber = z.number().int().min(0).nullish();
 const createQuotaSchema = z
   .object({
@@ -37,7 +38,7 @@ export async function GET() {
     const quotas = await db.select().from(aiQuotas).orderBy(aiQuotas.scope);
     return NextResponse.json(quotas);
   } catch (error) {
-    console.error("Quotas GET error:", error);
+    logger.error({ err: error }, "Quotas GET error:");
     return NextResponse.json(
       { error: "Erreur lors de la récupération des quotas" },
       { status: 500 }
@@ -76,11 +77,20 @@ export async function POST(request: NextRequest) {
         maxTokens: maxTokens ?? null,
         maxRequests: maxRequests ?? null,
       })
-      .returning();
+      .returning({
+        id: aiQuotas.id,
+        scope: aiQuotas.scope,
+        scopeId: aiQuotas.scopeId,
+        period: aiQuotas.period,
+        maxTokens: aiQuotas.maxTokens,
+        maxRequests: aiQuotas.maxRequests,
+        createdAt: aiQuotas.createdAt,
+        updatedAt: aiQuotas.updatedAt,
+      });
 
     return NextResponse.json(quota, { status: 201 });
   } catch (error) {
-    console.error("Quotas POST error:", error);
+    logger.error({ err: error }, "Quotas POST error:");
     return NextResponse.json(
       { error: "Erreur lors de la création du quota" },
       { status: 500 }
@@ -115,7 +125,16 @@ export async function PATCH(request: NextRequest) {
       .update(aiQuotas)
       .set(updates)
       .where(eq(aiQuotas.id, id))
-      .returning();
+      .returning({
+        id: aiQuotas.id,
+        scope: aiQuotas.scope,
+        scopeId: aiQuotas.scopeId,
+        period: aiQuotas.period,
+        maxTokens: aiQuotas.maxTokens,
+        maxRequests: aiQuotas.maxRequests,
+        createdAt: aiQuotas.createdAt,
+        updatedAt: aiQuotas.updatedAt,
+      });
 
     if (!updated) {
       return NextResponse.json({ error: "Quota introuvable" }, { status: 404 });
@@ -123,7 +142,7 @@ export async function PATCH(request: NextRequest) {
 
     return NextResponse.json(updated);
   } catch (error) {
-    console.error("Quotas PATCH error:", error);
+    logger.error({ err: error }, "Quotas PATCH error:");
     return NextResponse.json(
       { error: "Erreur lors de la mise à jour du quota" },
       { status: 500 }
@@ -149,7 +168,16 @@ export async function DELETE(request: NextRequest) {
     const [deleted] = await db
       .delete(aiQuotas)
       .where(eq(aiQuotas.id, id))
-      .returning();
+      .returning({
+        id: aiQuotas.id,
+        scope: aiQuotas.scope,
+        scopeId: aiQuotas.scopeId,
+        period: aiQuotas.period,
+        maxTokens: aiQuotas.maxTokens,
+        maxRequests: aiQuotas.maxRequests,
+        createdAt: aiQuotas.createdAt,
+        updatedAt: aiQuotas.updatedAt,
+      });
 
     if (!deleted) {
       return NextResponse.json({ error: "Quota introuvable" }, { status: 404 });
@@ -157,7 +185,7 @@ export async function DELETE(request: NextRequest) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error("Quotas DELETE error:", error);
+    logger.error({ err: error }, "Quotas DELETE error:");
     return NextResponse.json(
       { error: "Erreur lors de la suppression du quota" },
       { status: 500 }

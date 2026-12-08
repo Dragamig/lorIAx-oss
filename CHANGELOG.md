@@ -6,7 +6,7 @@ Le format est inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0
 
 ## [2.3.0] - 2026-12-08
 
-lorIAx-oss 2.3.0, basée sur LorIAx 1.243.5.
+lorIAx-oss 2.3.0, basée sur LorIAx 1.244.0.
 
 ### Ajouté
 
@@ -16,6 +16,7 @@ lorIAx-oss 2.3.0, basée sur LorIAx 1.243.5.
 
 ### Sécurité
 
+- Remédiation ASVS 5.0 niveau 2, lot 3 : mots de passe de 12 caractères minimum, lien de réinitialisation valable 15 minutes, clés d'API révoquées avec les sessions et les changements de rôle, plafond d'utilisateurs appliqué sous verrou, fournisseur d'IA local réservé au super_admin, SVG et fichiers texte contrôlés, jetons WebSocket typés, journaux sans adresse courriel.
 - Remédiation ASVS 5.0 niveau 2, lots 1 et 2 : entrées et en-têtes web (CSP, `frame-ancestors`, origine des WebSocket), cloisonnement par organisation des modèles et de la recherche, plafond de classification sur les surfaces IA, hachage des mots de passe renforcé, sessions (suspension, révocation, expiration d'inactivité), enrôlement MFA conditionné à un code par e-mail.
 - Chiffrement au repos au format `v1:` (IV, étiquette, contexte), rotation par `ENCRYPTION_KEYS_PREVIOUS`, jetons de réinitialisation hachés, secrets de webhook et de LiveKit chiffrés, journaux JSON normalisés avec rédaction des secrets.
 - `GARAGE_RPC_SECRET` obligatoire dans tous les compose, sans valeur par défaut.
@@ -25,6 +26,7 @@ lorIAx-oss 2.3.0, basée sur LorIAx 1.243.5.
 
 ### Mise à jour depuis 2.2.0
 
+- **À savoir** : mots de passe de 12 caractères pour les nouveaux mots de passe, `/api/health` réduit à `status` et `version` (détail sous `HEALTH_DETAIL_TOKEN`, facultatif), migration SQL 0089 à appliquer avec les précédentes (clés d'API invalidées marquées révoquées).
 - **Reconnexion unique des utilisateurs** (cookie de session renommé, préfixe `__Secure-` en production).
 - **Migrations** : sauvegarder la base (`pg_dump -Fc`) avant la mise à jour, puis appliquer les migrations SQL 0083 à 0088 fournies dans `drizzle/` (organisation des modèles, suspension de compte, jetons hachés, index). La 0086 se joue en connexion directe à PostgreSQL, la 0088 (`CREATE INDEX CONCURRENTLY`) hors transaction ; `init-db` joue la 0087 et les rétro-remplissages.
 - **Collaboration** : les navigateurs qui gardent l'ancien état en IndexedDB doivent vider le cache du site avant de rouvrir un document.

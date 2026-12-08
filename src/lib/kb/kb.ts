@@ -14,6 +14,7 @@ import {
 } from "@/lib/ai/rerank";
 import { instanceProviderScope } from "@/lib/ai/provider-resolver";
 import logger from "@/lib/logger";
+import { escapeLike } from "@/lib/databases/like-escape";
 
 // ============================================================
 // Configuration KB (assistant d'aide)
@@ -274,7 +275,7 @@ async function searchKbFallback(
   userId?: string
 ): Promise<KbSearchResult[]> {
   try {
-    const pattern = `%${query.slice(0, 100)}%`;
+    const pattern = `%${escapeLike(query.slice(0, 100))}%`;
     const results = await db.execute(
       // Ordre stable (source, chunk_index) : sans clause ORDER BY, l'ensemble
       // des candidats soumis au reclassement pourrait varier d'un appel à

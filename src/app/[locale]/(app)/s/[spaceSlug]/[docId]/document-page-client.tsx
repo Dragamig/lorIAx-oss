@@ -504,7 +504,10 @@ export default function DocumentPageClient({
     (async () => {
       try {
         // Valider que l'URL provient de libraries.excalidraw.com (protection SSRF)
-        const decoded = decodeURIComponent(addLibraryParam);
+        // `URLSearchParams.get` a déjà décodé la valeur : un second
+        // `decodeURIComponent` permettrait de contourner la validation par
+        // double encodage (ASVS 5.0 L2, item 39).
+        const decoded = addLibraryParam;
         const validationError = validateExternalUrl(decoded);
         if (validationError) return;
 

@@ -93,7 +93,10 @@ vi.mock("@/lib/modules/hooks", () => ({
 }));
 
 vi.mock("@/lib/ai/cinder/history/store", () => h.store);
-vi.mock("@/lib/logger", () => ({ logger: { error: h.loggerError, info: vi.fn(), warn: vi.fn(), debug: vi.fn() } }));
+vi.mock("@/lib/logger", () => {
+  const logger = { error: h.loggerError, info: vi.fn(), warn: vi.fn(), debug: vi.fn() };
+  return { default: logger, logger };
+});
 vi.mock("server-only", () => ({}));
 
 import { handleCinderRequest } from "../engine";
@@ -334,12 +337,12 @@ describe("mode historique de Cinder", () => {
     expect(res.headers.get("x-conversation-id")).toBeNull();
   });
 
-  it("aucun console.error ne reçoit le texte du message", async () => {
-    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+  it("aucun appel du logger d'erreur ne reçoit le texte du message", async () => {
+    const spy = h.loggerError;
+    spy.mockClear();
     h.convert.mockRejectedValue(new Error("bad"));
     await run(hist());
     expect(JSON.stringify(spy.mock.calls)).not.toContain(SECRET);
-    spy.mockRestore();
   });
 
   it("R6 : réponse produite en local ou sans marque, jamais rejouée à un fournisseur cloud", async () => {

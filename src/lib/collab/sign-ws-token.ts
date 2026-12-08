@@ -1,5 +1,6 @@
 import { SignJWT } from "jose";
 import type { SessionUser } from "@/types";
+import { WS_TOKEN_TYP, wsTokenKey, type WsTokenAudience } from "./ws-token-keys";
 
 /**
  * Point unique de signature d'un jeton WebSocket (collaboration, chat, ...).
@@ -11,7 +12,7 @@ import type { SessionUser } from "@/types";
  */
 export async function signWsToken(
   user: SessionUser,
-  opts: { orgId: string; expiresIn: string }
+  opts: { orgId: string; expiresIn: string; audience: WsTokenAudience }
 ): Promise<string | null> {
   const sid = (user as { sid?: string }).sid;
   if (!sid) return null;
@@ -27,8 +28,9 @@ export async function signWsToken(
     orgId: opts.orgId,
     sid,
   })
-    .setProtectedHeader({ alg: "HS256" })
+    .setProtectedHeader({ alg: "HS256", typ: WS_TOKEN_TYP })
+    .setAudience(opts.audience)
     .setIssuedAt()
     .setExpirationTime(opts.expiresIn)
-    .sign(new TextEncoder().encode(secret));
+    .sign(wsTokenKey(secret, opts.audience));
 }

@@ -1,4 +1,6 @@
 /** Délai maximal d'une étape de tick avant de passer à la suivante. */
+import logger from "@/lib/logger";
+
 export const STEP_TIMEOUT_MS = 50_000;
 
 /**
@@ -14,7 +16,7 @@ export async function withTimeout<T>(
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<undefined>((resolve) => {
     timer = setTimeout(() => {
-      console.warn(`[scheduler] étape "${step}" au-delà de ${ms} ms, on passe à la suivante`);
+      logger.warn({ step, ms }, "[scheduler] étape au-delà du délai, on passe à la suivante");
       resolve(undefined);
     }, ms);
   });
